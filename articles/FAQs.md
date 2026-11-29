@@ -101,8 +101,12 @@ nominal/actual/conditional), please open an enhancement request on the
 
 **How is the project validated and what about CDISC outputs?**
 
-You can see our current validations and future plan in the [validations
+Before saving selected CDISC datasets, aNCA checks column types and
+lengths against its metadata and reports validation limits for custom
+fields. The [validation
 page](https://pharmaverse.github.io/aNCA/articles/validations.html)
+describes the automated tests and links to the historical validation
+report.
 
 ### Reporting bugs & requesting features
 

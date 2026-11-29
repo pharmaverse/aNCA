@@ -119,5 +119,6 @@ guidelines](https://github.com/pharmaverse/aNCA/blob/main/CONTRIBUTING.md).
   information on the **aNCA app**.
 - The main package used by the App is `PKNCA`. You can find more of it
   on its [GitHub](https://github.com/humanpred/pknca)
-- aNCA has different system validations, you can consult them
-  [here](https://pharmaverse.github.io/aNCA/articles/validations.html)
+- Read about aNCA’s automated tests and historical validation report on
+  the [validation
+  page](https://pharmaverse.github.io/aNCA/articles/validations.html).
