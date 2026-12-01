@@ -624,55 +624,19 @@ get_tree_ids_for_texts <- function(tree, texts) {
   )
 }
 
-# Add an artifact finding when its output is selected and its validator is enabled.
-.append_artifact_findings <- function(findings, check, spec) {
-  if (check$is_selected() && aNCA:::.export_validator_enabled(check$validator, spec)) {
-    findings <- c(findings, check$validate())
-  }
-  findings
-}
-
 # Validate artifacts that are generated outside the standard results list.
 .validate_export_artifacts <- function(input, session, res_nca) {
   selected <- input$res_tree %||% character(0)
-  spec_findings <- validate_export_outputs(list())
-  findings <- if (nrow(spec_findings) > 0) list(spec_findings) else list()
-  spec <- aNCA:::.read_export_validation_spec()
   selected_cdisc <- intersect(c("pp", "adpp", "adnca"), selected)
-  checks <- list(
-    list(
-      validator = "settings_structure",
-      is_selected = function() "settings_file" %in% selected,
-      validate = function() list(.validate_settings_artifact(session))
-    ),
-    list(
-      validator = "script_structure",
-      is_selected = function() "r_script" %in% selected,
-      validate = function() .validate_script_artifacts(session)
-    ),
-    list(
-      validator = "slides_structure",
-      is_selected = function() "results_slides" %in% selected,
-      validate = function() .validate_slide_artifacts(input, res_nca)
-    ),
-    list(
-      validator = "pre_specs_structure",
-      is_selected = function() length(selected_cdisc) > 0,
-      validate = function() {
-        list(.validate_pre_specs_artifact(
-          selected_cdisc, session$userData$results$CDISC
-        ))
-      }
-    ),
-    list(
-      validator = "session_info_structure",
-      is_selected = function() "session_info" %in% selected,
-      validate = function() list(.validate_session_artifact())
-    )
+  findings <- c(
+    if ("settings_file" %in% selected) list(.validate_settings_artifact(session)),
+    if ("r_script" %in% selected) .validate_script_artifacts(session),
+    if ("results_slides" %in% selected) .validate_slide_artifacts(input, res_nca),
+    if (length(selected_cdisc) > 0L) {
+      list(.validate_pre_specs_artifact(selected_cdisc, session$userData$results$CDISC))
+    },
+    if ("session_info" %in% selected) list(.validate_session_artifact())
   )
-  for (check in checks) {
-    findings <- .append_artifact_findings(findings, check, spec)
-  }
   findings <- Filter(Negate(is.null), findings)
   if (length(findings) == 0) return(aNCA:::.export_empty_findings())
   out <- do.call(rbind, findings)
@@ -775,10 +739,7 @@ prepare_export_files <- function(target_dir,
     }
   }
 
-  # Validate every output that will be written before any file is created:
-  # object-class checks on all selected outputs and value-level data-type
-  # checks on the selected CDISC datasets. Aborts the save on error-severity
-  # findings so non-conforming data is never written (cf. 21 CFR 11.10(a)).
+  # Check selected outputs before writing files. Stop the export on any error finding.
   .validate_outputs_pre_export(
     export_list, obj_names, input, res_nca, progress, session, grouping_vars
   )
