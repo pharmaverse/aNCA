@@ -1,3 +1,9 @@
+# aNCA (development version)
+
+## Bug Fixes
+
+* **Partial intervals:** A partial interval that starts after the dose no longer imputes its start concentration as if a dose were given there. With PKNCA releases after 0.12.1, which apply start imputation to interval AUCs, `AUCINT` for such an interval would otherwise start from 0, the predose concentration, or a back-extrapolated C0 (#1564).
+
 # aNCA 0.2.0
 
 ## Data & settings

@@ -491,8 +491,13 @@ PKNCA_calculate_nca <- function(pknca_data, blq_rule = NULL) { # nolint: object_
 
   pknca_data <- resolve_hl_incl_excl_conflicts(pknca_data)
 
-  # Calculate results using PKNCA
-  results <- PKNCA::pk.nca(data = pknca_data, verbose = FALSE)
+  # Calculate results using PKNCA. Some names aNCA requests are earlier names of
+  # renamed PKNCA parameters (e.g. cl.obs for cl.inf.obs); they give the same
+  # results, so PKNCA's deprecation warning about them is not for the user
+  results <- withCallingHandlers(
+    PKNCA::pk.nca(data = pknca_data, verbose = FALSE),
+    pknca_warning_deprecated_parameter = function(w) invokeRestart("muffleWarning")
+  )
 
 
   dose_data_to_join <- select(

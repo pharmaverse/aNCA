@@ -41,6 +41,20 @@ describe("create_start_impute", {
                  "start_predose")
   })
 
+  it("does not impute the start of a partial interval that starts after the dose", {
+    # Partial AUC from 2 to 4 after the first dose at 0: the concentration at 2
+    # is interpolated, not imputed as if a dose were given there
+    expect_equal(result$intervals %>%
+                   dplyr::filter(USUBJID == 2, start == 2, end == 4, type_interval == "manual") %>%
+                   dplyr::pull(impute),
+                 NA_character_)
+    # A partial interval starting at the dose keeps the dose's imputation
+    expect_equal(result$intervals %>%
+                   dplyr::filter(USUBJID == 3, start == 0, end == 2, type_interval == "manual") %>%
+                   dplyr::pull(impute),
+                 "start_logslope")
+  })
+
   it("sets logslope when route is IV bolus (first dose)", {
     expect_equal(result$intervals %>%
                    dplyr::filter(USUBJID == 3, DOSNOA == 1, type_interval == "main") %>%
@@ -82,7 +96,7 @@ describe("create_start_impute", {
     mydata_with_analyte$conc$data$METABFL <- NULL
     result_with_analyte <- create_start_impute(mydata_with_analyte)
     result_with_analyte_impute <- result_with_analyte$intervals %>%
-      dplyr::filter(USUBJID == 6, DOSNOA == 1) %>%
+      dplyr::filter(USUBJID == 6, DOSNOA == 1, type_interval == "main") %>%
       dplyr::pull(impute)
     expect_equal(unique(result_with_analyte_impute), "start_logslope")
   })
