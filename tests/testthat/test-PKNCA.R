@@ -610,6 +610,33 @@ describe("PKNCA_calculate_nca", {
     expect_equal(half_life$exclude, ifelse(r2$PPORRES < 0.99, "R2ADJ < 0.99", NA_character_))
   })
 
+  it("does not warn about PKNCA parameter names that aNCA requests", {
+    # cl.obs and vz.obs are earlier names of renamed parameters in PKNCA
+    # releases that have pknca_parameter_renames()
+    skip_if_not(
+      "pknca_parameter_renames" %in% getNamespaceExports("PKNCA"),
+      "The installed PKNCA has no renamed parameters"
+    )
+    example <- subset(adnca_example, USUBJID == "S1-01" & PCSPEC == "SERUM" & PARAM == "DrugA")
+    data <- PKNCA_create_data_object(example)
+    selections <- setNames(
+      list(c("aucinf.obs", "cl.obs", "vz.obs")),
+      unique(.derive_study_types(data)$type)
+    )
+    data <- PKNCA_update_data_object(
+      data, method = "lin up/log down", selected_analytes = "DrugA",
+      selected_profile = unique(example$ATPTREF), selected_pcspec = "SERUM",
+      parameter_selections = selections
+    )
+    # PKNCA otherwise gives the warning once per session
+    rlang::local_options(rlib_warning_verbosity = "verbose")
+    expect_no_warning(
+      result <- PKNCA_calculate_nca(data),
+      class = "pknca_warning_deprecated_parameter"
+    )
+    expect_true(all(c("cl.obs", "vz.obs") %in% result$result$PPTESTCD))
+  })
+
   it("calculates results for PKNCA analysis", {
     expect_s3_class(nca_results, "PKNCAresults")
   })
