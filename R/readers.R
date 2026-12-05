@@ -155,6 +155,11 @@ read_settings <- function(path, version = 1L) {
   obj$filters <- .convert_filter_values(obj$filters)
   obj$settings$ratio_table <- .normalize_optional_df(obj$settings$ratio_table)
   obj$time_duplicate_keys <- .convert_list_to_df(obj$time_duplicate_keys)
+  # Settings saved before mapping keys dropped the Shiny input prefix
+  # (`select_AVAL` rather than `AVAL`)
+  if (!is.null(obj$mapping)) {
+    names(obj$mapping) <- sub("^select_", "", names(obj$mapping))
+  }
 
   obj
 }

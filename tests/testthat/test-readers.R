@@ -112,6 +112,14 @@ describe("read_settings", {
 
   })
 
+  it("reads mapping keys saved with the input prefix as variable names", {
+    # This file has the earlier key format (`select_AVAL` rather than `AVAL`)
+    res <- read_settings(testthat::test_path("data/test-settings-with-mapping.yaml"))
+    expect_false(any(startsWith(names(res$mapping), "select_")))
+    expect_equal(res$mapping$DOSEA, "DOSE_AMT")
+    expect_equal(res$mapping$Grouping_Variables, c("COHORT", "SEX"))
+  })
+
   it("returns NULL slope_rules when the YAML contains an empty table", {
     res <- read_settings(path)
     expect_null(res$slope_rules)

@@ -1,3 +1,9 @@
+# aNCA (development version)
+
+## Bug Fixes
+
+* **Saved settings:** Settings files whose mapping keys carry the `select_` prefix (`select_AVAL` rather than `AVAL`), as saved by development versions before 0.2.0, restore their mapping in the app and in generated R scripts instead of skipping it or failing with "argument is of length zero" (#1565).
+
 # aNCA 0.2.0
 
 ## Data & settings
