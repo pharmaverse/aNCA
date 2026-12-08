@@ -891,7 +891,7 @@ prepare_export_files <- function(target_dir,
       showNotification(
         paste(
           "The 'officer' and 'flextable' packages are required to export PowerPoint slides.",
-          "Install them with: install.packages(c('officer', 'flextable'))"
+          "Install them with: install.packages(c('officer', 'flextable'))."
         ),
         type = "error",
         duration = 10

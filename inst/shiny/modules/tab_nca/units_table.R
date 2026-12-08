@@ -166,7 +166,7 @@ units_table_server <- function(id, mydata) {
             paste0(
               "Unrecognised conversion: ", def_unit, " > ", cust_unit,
               ". Either make sure both units are defined in the UNIDATA
-              library or impute a conversion factor yourself"
+              library or impute a conversion factor yourself."
             ),
             type = "error",
             duration = 12.5
@@ -198,7 +198,7 @@ units_table_server <- function(id, mydata) {
             "Please, make sure to use only recognised convertible units in `Custom Unit` ",
             "(i.e, day, h, min, sec, g/L).",
             " If not, introduce yourself the corresponding `Conversion Factor` value in: ",
-            paste(invalid_entries, collapse = ", ")
+            paste0(paste(invalid_entries, collapse = ", "), ".")
           ),
           duration = NULL,
           closeButton = TRUE,

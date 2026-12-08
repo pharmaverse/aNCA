@@ -234,9 +234,10 @@ MAPPING_BY_SECTION <- MAPPING_BY_SECTION[sections_order]
 
   if (length(skipped) > 0) {
     showNotification(
-      paste(
-        "Mapping skipped for missing columns:",
-        paste(skipped, collapse = "; ")
+      paste0(
+        "Mapping skipped for missing columns: ",
+        paste(skipped, collapse = "; "),
+        "."
       ),
       type = "warning", duration = 10
     )
