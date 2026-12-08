@@ -259,7 +259,7 @@ ratios_table_server <- function(
   if (is.null(ratio_df) || nrow(ratio_df) == 0) return()
 
   if (!.has_required_ratio_cols(ratio_df)) {
-    showNotification("Skipped ratio import: missing required columns",
+    showNotification("Skipped ratio import: missing required columns.",
                      type = "warning", duration = 10)
     return()
   }
@@ -268,7 +268,7 @@ ratios_table_server <- function(
 
   if (length(result$skipped) > 0) {
     showNotification(
-      paste0("Skipped ratio rows:\n", paste(result$skipped, collapse = "\n")),
+      paste0("Skipped ratio rows:\n", paste(result$skipped, collapse = "\n"), "."),
       type = "warning", duration = 10
     )
   }

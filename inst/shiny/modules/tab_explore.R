@@ -276,7 +276,7 @@ tab_explore_server <- function(id, pknca_data, extra_group_vars) {
     })
 
     observeEvent(input$clipboard_done, {
-      showNotification("Code copied to clipboard", type = "message", duration = 3)
+      showNotification("Code copied to clipboard.", type = "message", duration = 3)
     })
 
     # --- Saved Outputs gallery ---
@@ -298,7 +298,7 @@ tab_explore_server <- function(id, pknca_data, extra_group_vars) {
       saved_plots_metadata(remove_saved_plot(saved_plots_metadata(), plot_name))
 
       showNotification(
-        paste0("Plot '", plot_name, "' removed from exports"),
+        paste0("Plot '", plot_name, "' removed from exports."),
         type = "message", duration = 3
       )
       log_info("Removed exploration plot: {plot_name}")
@@ -377,7 +377,7 @@ tab_explore_server <- function(id, pknca_data, extra_group_vars) {
       # Warn user if sanitization changed the name
       if (plot_name != raw_name) {
         showNotification(
-          paste0("Name sanitized to '", plot_name, "'"),
+          paste0("Name sanitized to '", plot_name, "'."),
           type = "warning", duration = 4
         )
       }
@@ -431,9 +431,9 @@ tab_explore_server <- function(id, pknca_data, extra_group_vars) {
       removeModal()
 
       msg <- if (is_overwrite) {
-        paste0("Plot '", plot_name, "' updated")
+        paste0("Plot '", plot_name, "' updated.")
       } else {
-        paste0("Plot saved as '", plot_name, "'")
+        paste0("Plot saved as '", plot_name, "'.")
       }
       showNotification(msg, type = "message", duration = 3)
       log_info("Saved exploration plot: {plot_name} (overwrite={is_overwrite})")

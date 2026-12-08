@@ -479,7 +479,7 @@ tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
   if (grepl("Units are provided for some but not all parameters; missing for: ae", msg)) {
     msg <- paste0(
       "Urine Parameters (FREXINT, RCAMINT) calculated for non-urine samples ",
-      "will return NA values and units"
+      "will return NA values and units."
     )
   }
 
