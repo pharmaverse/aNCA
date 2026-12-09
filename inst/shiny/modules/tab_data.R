@@ -488,11 +488,24 @@ tab_data_server <- function(id) {
       log_trace("Creating PKNCA::data object.")
 
       tryCatch({
-        pknca_object <- PKNCA_create_data_object(
-          adnca_data = uploaded_data$adnca_raw(),
-          mapping = column_mapping$mapping(),
-          applied_filters = filtering_result$applied_filters(),
-          time_duplicate_rows = column_mapping$time_duplicate_rows()
+        pknca_object <- withCallingHandlers(
+          PKNCA_create_data_object(
+            adnca_data = uploaded_data$adnca_raw(),
+            mapping = column_mapping$mapping(),
+            applied_filters = filtering_result$applied_filters(),
+            time_duplicate_rows = column_mapping$time_duplicate_rows()
+          ),
+          # Show the volume unit conversion summary as a single popup,
+          # instead of one notification per converted row.
+          message = function(m) {
+            msg <- conditionMessage(m)
+            if (startsWith(msg, "Volume unit conversion summary")) {
+              showNotification(
+                shiny::HTML(gsub("\n", "<br>", msg)),
+                type = "message", duration = NULL
+              )
+            }
+          }
         )
         pknca_object$units <- .simplify_volume_units(pknca_object$units)
         log_success("PKNCA data object created.")

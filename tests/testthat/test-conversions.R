@@ -201,6 +201,56 @@ describe("convert_volume_units()", {
     expect_equal(result$VOLUMEU[3], "mL")  # Unchanged
   })
 
+  it("logs the rephrased conversion message with the AVALU denominator", {
+    df <- data.frame(
+      PCSPEC = c("urine"),
+      AVAL = c(100),
+      AVALU = c("ug/mL"),
+      VOLUME = c(1),
+      VOLUMEU = c("L"),
+      stringsAsFactors = FALSE
+    )
+    expect_message(
+      convert_volume_units(df),
+      "Row 1: Converted volume from 1 L to 1000 mL (based on concentration unit denominator- AVALU = ug/mL)",
+      fixed = TRUE
+    )
+  })
+
+  it("emits a single summary message with the conversions and their groups", {
+    df <- data.frame(
+      PCSPEC = c("URINE", "URINE", "FECES"),
+      USUBJID = c("1", "2", "3"),
+      AVAL = c(100, 100, 5),
+      AVALU = c("ng/mL", "ng/mL", "mg/g"),
+      VOLUME = c(0.5, 0.5, 2),
+      VOLUMEU = c("g", "g", "mL"),
+      stringsAsFactors = FALSE
+    )
+    messages <- character(0)
+    withCallingHandlers(
+      convert_volume_units(df),
+      message = function(m) {
+        messages <<- c(messages, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    summary <- messages[startsWith(messages, "Volume unit conversion summary")]
+    expect_length(summary, 1)
+    expect_match(
+      summary,
+      "Converted volume from g to mL (based on concentration unit denominator- AVALU = ng/mL) for PCSPEC = URINE, USUBJID = 1, 2",
+      fixed = TRUE
+    )
+    expect_match(
+      summary,
+      "Converted volume from mL to g (based on concentration unit denominator- AVALU = mg/g) for PCSPEC = FECES, USUBJID = 3",
+      fixed = TRUE
+    )
+    # Three per-row log messages plus the one summary message.
+    expect_length(messages, 4)
+  })
+
   it("should return original dataframe if required columns are missing", {
     df <- data.frame(
       PCSPEC = c("urine"),
