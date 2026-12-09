@@ -215,6 +215,9 @@ convert_to_iso8601_duration <- Vectorize(function(value, unit) {
 #'
 #' The function assumes that the `AVALU` column contains concentration units
 #' in the form of "x/y" (e.g., "ug/mL", "mg/g").
+#' Each conversion that changes a unit is logged, and a single summary message
+#' lists every distinct conversion and the groups it applies to, so the app
+#' can show one summary popup instead of one notification per converted row.
 #' @importFrom dplyr `%>%` mutate sym
 #' @importFrom glue glue
 #' @importFrom purrr pmap_chr
@@ -242,6 +245,8 @@ convert_volume_units <- function(df,
     return(df)
   }
 
+  conversions <- list()
+
   for (i in seq_len(nrow(df))) {
     concu <- df[[avalu]][i]
     vol <- df[[volume]][i]
@@ -268,6 +273,18 @@ convert_volume_units <- function(df,
       df[[volume]][i] <- drop_units(u_vol_new)
       df[[volumeu]][i] <- denom_unit
 
+      # Keep track of the conversions that changed a unit, so a single
+      # summary can be shown to the user afterwards (see log_conversion_summary).
+      if (denom_unit != volu) {
+        conversions <- append(conversions, list(list(
+          from = volu,
+          to = denom_unit,
+          concu = concu,
+          pcspec = if ("PCSPEC" %in% names(df)) df[["PCSPEC"]][i] else NA_character_,
+          usubjid = if ("USUBJID" %in% names(df)) df[["USUBJID"]][i] else NA_character_
+        )))
+      }
+
       log_conversion(i, vol, volu, u_vol_new, denom_unit, concu, verbose = TRUE)
       TRUE
     }, error = function(e) {
@@ -276,6 +293,10 @@ convert_volume_units <- function(df,
     })
 
   }
+
+  # Show one summary of all the conversions applied, instead of one
+  # notification per converted row.
+  log_conversion_summary(conversions)
 
   df %>%
     mutate(
@@ -315,10 +336,63 @@ log_conversion <- function(row, vol, volu, u_vol_new, denom_unit, concu, verbose
   if (!verbose || same_units) return()
 
   msg <- sprintf(
-    "Row %d: Converted volume from %.6g %s to %.6g %s based on concentration unit %s",
+    "Row %d: Converted volume from %.6g %s to %.6g %s (based on concentration unit denominator- AVALU = %s)",
     row, vol, volu, u_vol_new, denom_unit, concu
   )
   message(msg)
+}
+
+#' Summarise volume unit conversions applied to a dataset
+#'
+#' Emits a single message listing each distinct unit conversion
+#' (original unit to new unit, with the concentration unit denominator)
+#' and the groups it applies to (PCSPEC and USUBJID values). The Shiny
+#' app shows this message as one summary popup; the per-row messages
+#' from `log_conversion()` stay in the log only.
+#'
+#' @param conversions A list of conversions, each with `from`, `to`,
+#'   `concu`, `pcspec` and `usubjid` elements (see `convert_volume_units()`).
+#' @returns `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+log_conversion_summary <- function(conversions) {
+  if (length(conversions) == 0) {
+    return(invisible(NULL))
+  }
+
+  keys <- vapply(
+    conversions,
+    function(x) paste(x$from, x$to, x$concu, sep = "\r"),
+    character(1)
+  )
+  lines <- vapply(unique(keys), function(key) {
+    group <- conversions[keys == key]
+    first <- group[[1]]
+    pcspecs <- unique(vapply(group, function(x) x$pcspec, character(1)))
+    pcspecs <- pcspecs[!is.na(pcspecs)]
+    usubjids <- unique(vapply(group, function(x) x$usubjid, character(1)))
+    usubjids <- usubjids[!is.na(usubjids)]
+    groups <- c(
+      if (length(pcspecs) > 0) {
+        paste0("PCSPEC = ", paste(pcspecs, collapse = ", "))
+      },
+      if (length(usubjids) > 0) {
+        paste0("USUBJID = ", paste(usubjids, collapse = ", "))
+      }
+    )
+    detail <- if (length(groups) > 0) {
+      paste0(" for ", paste(groups, collapse = ", "))
+    } else {
+      ""
+    }
+    sprintf(
+      "Converted volume from %s to %s (based on concentration unit denominator- AVALU = %s)%s.",
+      first$from, first$to, first$concu, detail
+    )
+  }, character(1))
+
+  message(paste(c("Volume unit conversion summary:", lines), collapse = "\n"))
 }
 
 #' Simplify compound unit expressions
