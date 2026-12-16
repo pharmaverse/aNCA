@@ -228,7 +228,7 @@ tab_about_server <- function(id) {
     # Copy to clipboard via JS
     observeEvent(input$copy_session_info, {
       session$sendCustomMessage("copy_to_clipboard", session_info_text)
-      showNotification("Session info copied to clipboard", type = "message")
+      showNotification("Session info copied to clipboard.", type = "message")
     })
 
     # Toggle session info visibility

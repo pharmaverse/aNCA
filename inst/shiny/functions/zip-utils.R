@@ -662,7 +662,7 @@ get_tree_ids_for_texts <- function(tree, texts) {
   if (nrow(warnings) > 0) {
     shiny::showNotification(
       sprintf(
-        "Export validation warning: %s.",
+        "Export validation warning: %s",
         paste(utils::head(unique(warnings$Message), 3), collapse = " ")
       ),
       type = "warning",
