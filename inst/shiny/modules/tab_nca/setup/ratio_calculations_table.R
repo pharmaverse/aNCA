@@ -268,7 +268,7 @@ ratios_table_server <- function(
 
   if (length(result$skipped) > 0) {
     showNotification(
-      paste0("Skipped ratio rows:\n", paste(result$skipped, collapse = "\n"), "."),
+      paste0("Skipped ratio rows:\n", paste(result$skipped, collapse = "\n")),
       type = "warning", duration = 10
     )
   }

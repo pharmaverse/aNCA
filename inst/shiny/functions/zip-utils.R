@@ -662,7 +662,7 @@ get_tree_ids_for_texts <- function(tree, texts) {
   if (nrow(warnings) > 0) {
     shiny::showNotification(
       sprintf(
-        "Export validation warning: %s.",
+        "Export validation warning: %s",
         paste(utils::head(unique(warnings$Message), 3), collapse = " ")
       ),
       type = "warning",
@@ -891,7 +891,7 @@ prepare_export_files <- function(target_dir,
       showNotification(
         paste(
           "The 'officer' and 'flextable' packages are required to export PowerPoint slides.",
-          "Install them with: install.packages(c('officer', 'flextable'))."
+          "Install them with: install.packages(c('officer', 'flextable'))"
         ),
         type = "error",
         duration = 10
