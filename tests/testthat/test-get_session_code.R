@@ -183,14 +183,18 @@ describe("clean_deparse()", {
 })
 
 describe("get_session_code", {
-  it("reads the raw data beside the exported script from an extracted ZIP", {
+  it("uses the bundled data without changing the session's original path", {
     dest <- tempfile("script-replay-")
     dir.create(dest)
     on.exit(unlink(dest, recursive = TRUE))
     raw <- data.frame(USUBJID = c("S1", "S2"), AVAL = c(1.25, 2.5))
     saveRDS(raw, file.path(dest, "input_data.rds"))
     script <- file.path(dest, "session_code.R")
-    get_session_code(list(userData = list()), output_path = script)
+    original <- withr::local_tempfile(fileext = ".rds")
+    saveRDS(data.frame(USUBJID = "other", AVAL = 99), original)
+    user_data <- list2env(list(data_path = original))
+    get_session_code(list(userData = user_data), output_path = script)
+    expect_identical(user_data$data_path, original)
     code <- readLines(script)
     env <- new.env()
     withr::with_dir(dest, {

@@ -104,25 +104,36 @@ for (source in graph_source) {
 # Export a compact first-dose specimen/analyte report, plus a legacy sibling.
 selected <- grepl("PPCAT: DrugA / PPSPEC: SERUM / ATPTREF: DOSE 1$", names(summary))
 stopifnot(sum(selected) == 1L)
-entry <- function(type, items) {
-  list(type = type, items = items, def = list(label = "NEST pilot", type = type, dataset = "ADPP"))
+library(shiny)
+source("inst/shiny/modules/tab_tlg.R")
+entry <- function(items, id) {
+  def <- .TLG_DEFINITIONS[[id]]
+  list(type = tolower(def$type), items = items, def = def)
 }
-entries <- list(t_pkpt03_nest = entry("table", summary[selected]),
-                l_pkpl01_nest = entry("listing", listing[names(summary)[selected]]),
-                g_pkcg03_lin_nest = entry("graph", graphs[1]),
-                t_pkpt03_col = entry("table", legacy[selected]))
+entries <- purrr::imap(list(
+  t_pkpt03_nest = summary[selected],
+  l_pkpl01_nest = listing[names(summary)[selected]],
+  g_pkcg03_lin_nest = graphs[1],
+  t_pkpt03_col = legacy[selected]
+), entry)
 source("inst/shiny/functions/zip-utils.R")
 source("inst/shiny/functions/utils-tlg.R")
 source("inst/shiny/functions/tlg_export.R")
 manifest <- write_tlg_exports(entries, file.path(dest, "exports"),
                               ggplot_formats = c("png", "pdf", "html"),
                               table_formats = c("csv", "xlsx", "pdf", "html", "docx"))
-stopifnot(!any(manifest$status == "error"))
+pilot <- manifest[manifest$id != "t_pkpt03_col", ]
+stopifnot(!any(manifest$status == "error"), all(pilot$status == "ok"),
+          identical(pilot$dataset[pilot$id == "g_pkcg03_lin_nest"], rep("ADNCA", 3L)),
+          all(pilot$dataset[pilot$type != "Graph"] == "ADPP"),
+          all(file.exists(file.path(dest, "exports", pilot$file))))
 # Exercise pagination with every calculated parameter and all default statistics.
 full_data <- state$adpp[state$adpp$PPCAT == "DrugA" & state$adpp$PPSPEC == "SERUM" &
                           state$adpp$ATPTREF == "DOSE 1", ]
-full_entries <- list(t_pkpt03_nest = entry("table", t_pkpt03_nest(full_data)),
-                     l_pkpl01_nest = entry("listing", l_pkpl01_nest(full_data)))
+full_entries <- purrr::imap(list(
+  t_pkpt03_nest = t_pkpt03_nest(full_data),
+  l_pkpl01_nest = l_pkpl01_nest(full_data)
+), entry)
 full_manifest <- write_tlg_exports(full_entries, file.path(dest, "full-report"),
                                    table_formats = c("pdf", "html", "docx"))
 stopifnot(all(full_manifest$status == "ok"), !any(grepl("exceeds", full_manifest$note)))
