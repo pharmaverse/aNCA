@@ -100,18 +100,9 @@ describe("l_pkpl01", {
     purrr::walk(result, ~ expect_s3_class(.x, "listing_df"))
   })
 
-  it("shows a later dose profile's value rather than a leading NA", {
-    # A ratio is missing for any dose profile where either side could not be
-    # computed, and the first profile is often one of them.  Taking the first row
-    # regardless left the listing blank for a subject that does have a value.
-    multi <- do.call(rbind, lapply(c("S1", "S2"), function(s) {
-      transform(
-        pkpl_data[pkpl_data$USUBJID == s, ][rep(1, 4), ],
-        AVAL = c(NA, NA, 7, 9)
-      )
-    }))
-    out <- l_pkpl01(multi)[[1]]
-    expect_equal(as.numeric(out[["Cmax"]]), c(7, 7))
+  it("rejects conflicting values within one profile before rounding", {
+    multi <- rbind(pkpl_data, transform(pkpl_data[1, ], AVAL = 5.0001))
+    expect_error(l_pkpl01(multi), "Conflicting values")
   })
 
   it("agrees with the summary table and the box plot on which row it shows", {
@@ -122,7 +113,7 @@ describe("l_pkpl01", {
     multi <- do.call(rbind, lapply(c("S1", "S2"), function(s) {
       transform(
         pkpl_data[pkpl_data$USUBJID == s & pkpl_data$PARAM == "Cmax", ][rep(1, 3), ],
-        AVAL = c(NA, 7, 9)
+        AVAL = c(NA, 7, 7)
       )
     }))
 
@@ -140,14 +131,13 @@ describe("l_pkpl01", {
     all_na <- transform(
       pkpl_data[rep(1, 3), ], AVISIT = paste("Cycle", 1:3), AVAL = NA_real_
     )
-    expect_true(is.na(l_pkpl01(all_na)[[1]][["Cmax"]]))
+    expect_equal(as.numeric(l_pkpl01(all_na)[[1]][["Cmax"]]), rep(NA_real_, 3))
   })
 
   it("handles multi-interval ADPP (duplicate PARAM rows per subject) without error", {
     # Simulate ADPP with two dose intervals: same USUBJID+PARAM appears twice
     dup_data <- rbind(pkpl_data, pkpl_data)
-    dup_data$AVAL <- dup_data$AVAL + runif(nrow(dup_data), 0, 1)
-    # pivot_wider must not produce list-columns; values_fn = first deduplicates
+    dup_data$DOSNOA <- rep(1:2, each = nrow(pkpl_data))
     expect_no_error({
       result <- l_pkpl01(dup_data)
     })
@@ -446,5 +436,28 @@ describe("l_pkpl04_mp", {
       l_pkpl04_mp(transform(pkpl_data, PPANMETH = NA_character_)),
       "l_pkpl04_mp: no ratio parameters found"
     )
+  })
+})
+
+describe("ordinary listing profile keys", {
+  it("keeps internal profile keys out of explicitly selected display columns", {
+    data <- subset(pkpl_data, TRT01A == "10mg")
+    listing <- l_pkpl01(data, grouping_vars = "USUBJID")[[1]]
+    expect_equal(rlistings::listing_dispcols(listing), c("USUBJID", "AUClast", "Cmax"))
+    expect_equal(as.numeric(listing$Cmax), c(5, 6))
+  })
+
+  it("never fills dose 1 Cmax with dose 2 while retaining dose 1 AUClast", {
+    data <- subset(mp_adpp_fixture(), PPCAT == "DrugA")
+    data$AVAL[data$ATPTREF == "DOSE 2"] <- data$AVAL[data$ATPTREF == "DOSE 2"] * 2
+    data$AVAL[1] <- NA_real_
+    for (rows in list(data, data[rev(seq_len(nrow(data))), ])) {
+      listing <- l_pkpl01(rows)[[1]]
+      expect_equal(nrow(listing), 4L)
+      expect_true("ATPTREF" %in% rlistings::listing_dispcols(listing))
+      idx <- order(listing$USUBJID, listing$ATPTREF)
+      expect_equal(as.numeric(listing$Cmax[idx]), c(NA, 20, 30, 60))
+      expect_equal(as.numeric(listing$AUClast[idx]), c(100, 200, 300, 600))
+    }
   })
 })

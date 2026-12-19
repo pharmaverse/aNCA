@@ -9,6 +9,9 @@
 #'   into separate listings. Default: `c("PPCAT", "PPSPEC")`.
 #' @param grouping_vars Character vector of key/header columns within each
 #'   listing (shown as indented row keys). Default: `c("TRT01A", "USUBJID")`.
+#'   Varying profile identifiers are retained as row keys before pivoting.
+#'   Repeated measurements may supply a missing value within a profile, but
+#'   conflicting values for the same cell are rejected.
 #' @param param_var Column whose unique values become display columns after
 #'   pivoting wide. Default: `"PARAM"`.
 #' @param value_var Column containing the numeric analysis value. Default: `"AVAL"`.
@@ -78,27 +81,22 @@ l_pkpl01 <- function(
   }
 
   .make_wide_listing <- function(df) {
+    profile_keys <- intersect(c("USUBJID", "TRT01A"), names(df))
+    grouping_vars <- union(grouping_vars, .ratio_profile_vars(df))
     col_labels <- .pkpl_column_labels(df, param_var, unit_var)
 
     wide <- df %>%
       dplyr::mutate(
-        .val_fmt = round(as.numeric(.data[[value_var]]), 3)
+        .val_fmt = as.numeric(.data[[value_var]])
       ) %>%
       dplyr::select(dplyr::all_of(c(
         intersect(listgroup_vars, names(df)),
-        grouping_vars, param_var, ".val_fmt"
+        grouping_vars, profile_keys, param_var, ".val_fmt"
       ))) %>%
       tidyr::pivot_wider(
         names_from  = dplyr::all_of(param_var),
         values_from = ".val_fmt",
-        # When a subject has multiple rows for the same PARAM (e.g. multi-
-        # interval ADPP), take one value rather than creating list-columns --
-        # the first that is actually present.  `dplyr::first` returned a leading
-        # NA even when a later dose profile had a value, so the listing showed a
-        # blank cell for a subject the summary table counted and averaged.  That
-        # is routine for ratios: a ratio is missing for any profile where either
-        # side could not be computed, and the first profile is often one of them.
-        values_fn   = .first_present,
+        values_fn   = function(x) round(.profile_value(x), 3),
         values_fill = NA_real_
       )
 

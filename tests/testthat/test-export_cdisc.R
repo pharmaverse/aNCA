@@ -91,6 +91,7 @@ describe("export_cdisc", {
     expect_true(all(findings$Severity == "warning"))
     expect_setequal(findings$Variable, c("DOSFRM", "CUSTOM"))
     expect_equal(unique(exported$adpp$CUSTOM), "Study-specific group")
+    expect_true(all(c(groups, "PPCAT", "PPSPEC") %in% attr(exported$adpp, "nca_group_vars")))
     expect_equal(unique(exported$adnca$CUSTOM), "Study-specific group")
     expect_false(export_validation_blocks_save(findings))
   })

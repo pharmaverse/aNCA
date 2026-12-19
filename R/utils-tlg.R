@@ -274,39 +274,40 @@ filter_summary_excluded <- function(data, flag) {
   out <- vapply(matched, function(m) {
     if (length(m) == 3) m[2:3] else c(NA_character_, NA_character_)
   }, character(2))
+  # Only a bracketed comparison can carry free-form source codes.
+  # .ratio_row_type() also validates the reference keys in the bracket.
+  custom <- grepl(.RATIO_BRACKET_PATTERN, ppanmeth, perl = TRUE) &
+    grepl("^[^][]+ TO [^][]+$", bare)
+  out[1, custom] <- sub(" TO .*", "", bare[custom])
+  out[2, custom] <- sub("^.* TO ", "", bare[custom])
   matrix(t(out), ncol = 2, dimnames = list(NULL, c("test", "ref")))
 }
 
 #' Classify each PPANMETH value as a ratio row, and which family it belongs to
 #'
-#' Every ratio carries `"<test> TO <ref>"`, with a reference bracket appended
-#' unless the test and reference groups are the same.  A row counts as a ratio
-#' when that pair is the whole field, or when a reference bracket accompanies it.
-#' Both halves of that test earn their place: `PPANMETH` is a permitted ADPP
-#' variable carrying free-text analysis method, so a plain `grepl(" TO ", ...)`
-#' read any sentence mentioning "TO" as a ratio, while a bracket on its own
-#' matched an annotation with no comparison in it at all.
-#'
+#' Require a parameter comparison and, when present, a reference to an NCA
+#' grouping variable. Free-text annotations can contain both TO and brackets.
 #' @param ppanmeth Character vector of PPANMETH values.
-#' @returns A character vector the same length as `ppanmeth`: `"analyte"` for a
-#'   ratio between analytes, `"other"` for any other reference group, `NA` for a
-#'   row that is not a ratio at all.
+#' @param data Optional ADPP data providing the run's additional grouping columns.
+#' @returns "analyte", "other", or NA for a non-ratio method.
 #' @noRd
-.ratio_row_type <- function(ppanmeth) {
+.ratio_row_type <- function(ppanmeth, data = NULL) {
   ppanmeth <- as.character(ppanmeth)
   refs <- .parse_ratio_reference(ppanmeth)
+  # Prefer the run's declared groups. In older or file-based ADPP, a source
+  # column alone does not make [source: nominal] a comparison.
+  groups <- attr(data, "nca_group_vars", exact = TRUE)
+  if (is.null(groups)) groups <- setdiff(names(data), "source")
+  known <- c(names(.RATIO_ADPP_COLUMN), "TRT01A", "ATPTREF", "DOSNOA", "ROUTE",
+             "std_route", "DOSETRT", "STUDYID", "USUBJID", "type_interval", groups)
+  valid_ref <- vapply(refs, function(r) {
+    length(r) > 0 && all(names(r) %in% known) && all(nzchar(trimws(r)))
+  }, logical(1))
+  has_bracket <- grepl(.RATIO_BRACKET_PATTERN, ppanmeth, perl = TRUE)
+  multiplier <- grepl(" \\[multiplier: [-+0-9.eE]+\\]$", ppanmeth)
+  pair <- !is.na(.parse_ratio_parameters(ppanmeth)[, "test"])
 
-  # A reference bracket identifies a ratio whose codes are not bare tokens -- a
-  # chained ratio carries "RACMAX (mean)" -- but only when what remains once the
-  # bracket is stripped is still a comparison.  The bracket alone is not enough:
-  # an analysis method such as "Interpolated [source: nominal]" contains no
-  # " TO " at all, and admitting it summarized a free-text annotation under a
-  # ratio heading, labelled with the bracket's value.
-  has_ref <- lengths(refs) > 0 &
-    grepl(" TO ", sub(.RATIO_BRACKET_PATTERN, "", ppanmeth, perl = TRUE))
-  is_ratio <- !is.na(ppanmeth) &
-    (has_ref | !is.na(.parse_ratio_parameters(ppanmeth)[, "test"]))
-
+  is_ratio <- pair & (!has_bracket | valid_ref | multiplier)
   is_analyte <- vapply(refs, function(r) .RATIO_ANALYTE_KEY %in% names(r), logical(1))
   ifelse(!is_ratio, NA_character_, ifelse(is_analyte, "analyte", "other"))
 }
@@ -319,22 +320,30 @@ filter_summary_excluded <- function(data, flag) {
 .ratio_profile_vars <- function(data) {
   cols <- intersect(c(
     "STUDYID", "PPSPEC", "DOSETRT", "DOSNOA", "ATPTREF", "AVISIT", "AVISITN", "APERIOD",
-    "APERIODC", "PERIOD", "ROUTE", "PPSTINT", "PPENINT"
+    "APERIODC", "PERIOD", "ROUTE", "PPSTINT", "PPENINT", "RATIO"
   ), names(data))
   cols <- cols[vapply(data[cols], function(x) length(unique(x)) > 1L, logical(1))]
 
-  # Different subjects or treatment arms can have different doses on the same
-  # comparison page. Split by dose only if those rows would otherwise collapse
-  # within one subject, parameter, ratio and treatment profile.
-  dose_cols <- intersect(c("DOSEA", "DOSEU"), names(data))
-  if ("USUBJID" %in% names(data) && length(dose_cols) > 0) {
-    keys <- intersect(c("USUBJID", "TRT01A", "PPCAT", "PARAM", "RATIO", "RATIOREF", cols),
-                      names(data))
-    profiles <- unique(data[, union(keys, dose_cols), drop = FALSE])
-    if (anyDuplicated(profiles[, keys, drop = FALSE])) {
-      cols <- union(cols, dose_cols[vapply(data[dose_cols], function(x) {
-        length(unique(x)) > 1L
-      }, logical(1))])
+  # Supplemental groups may be study-specific. Keep between-subject differences
+  # on the same page, but never pool distinct profiles of the same subject.
+  # The standard keys also cover ADPP read back without R attributes.
+  extra <- intersect(c(
+    "FEDSTATE", "PPFAST", "COHORT", "PART", "GROUP", "TRTA", "ACTARM",
+    "DOSEA", "DOSEU", attr(data, "nca_group_vars", exact = TRUE)
+  ), names(data))
+  keys <- intersect(c("USUBJID", "TRT01A", "PPCAT", cols), names(data))
+  for (key in setdiff(extra, keys)) {
+    profiles <- unique(data[c(keys, key)])
+    if (anyDuplicated(profiles[keys])) cols <- union(cols, key)
+  }
+
+  # Older ADPP can contain different comparisons under one display name/code.
+  # Only split on the full method when the comparison label is insufficient.
+  if (all(c("RATIO", "PPANMETH") %in% names(data))) {
+    for (param in intersect(c("PARAM", "PARAMCD"), names(data))) {
+      id <- c("RATIO", param)
+      methods <- unique(data[c(id, "PPANMETH")])
+      if (anyDuplicated(methods[id])) return(union(cols, "PPANMETH"))
     }
   }
   cols
@@ -380,7 +389,11 @@ filter_ratio_rows <- function(
     "computed as part of the NCA run, so adding one afterwards has no effect until ",
     "the run is repeated."
   )
-  row_type <- if ("PPANMETH" %in% names(data)) .ratio_row_type(data$PPANMETH) else character(0)
+  row_type <- if ("PPANMETH" %in% names(data)) {
+    .ratio_row_type(data$PPANMETH, data)
+  } else {
+    character(0)
+  }
   if (!any(!is.na(row_type))) {
     stop(caller, ": no ratio parameters found in the data. ", setup_hint)
   }
@@ -443,7 +456,8 @@ filter_ratio_rows <- function(
   }
 
   ratios <- .add_ratio_labels(ratios, refs, ref_type)
-  for (key in .ratio_profile_vars(ratios)) {
+  profile <- .ratio_profile_vars(ratios)
+  for (key in profile) {
     if (anyNA(ratios[[key]])) {
       ratios[[key]] <- as.character(ratios[[key]])
       ratios[[key]][is.na(ratios[[key]])] <- "(unspecified)"
@@ -533,18 +547,26 @@ filter_ratio_rows <- function(
   ifelse(is.na(ratio), pair, ratio)
 }
 
-#' First non-missing value, or `NA` when there is none
-#'
-#' Used where several rows collapse to one cell and the choice between them is
-#' arbitrary: picking a missing value over an available one is never the useful
-#' arbitrary choice.
-#'
-#' @param x A vector.
-#' @returns A length-one vector of the same type as `x`.
-#' @noRd
-.first_present <- function(x) {
-  present <- x[!is.na(x)]
-  if (length(present) == 0) x[NA_integer_][1] else present[1]
+# Check the effective cell after page splits, exclusions and the caller's
+# stratification. Pooling treatments must still retain each treatment profile.
+.dedup_pk_profiles <- function(df, keys, value_var) {
+  if (all(.RATIO_DERIVED_COLS %in% names(df))) {
+    keys <- union(keys, intersect(c("TRT01A", "PPCAT", "PARAM"), names(df)))
+    observed <- unique(df[!is.na(df[[value_var]]), union(keys, value_var), drop = FALSE])
+    if (anyDuplicated(observed[keys])) {
+      stop("Conflicting values for one PK profile. Check grouping variables and parameter codes.")
+    }
+  }
+  df[!duplicated(df[keys]), , drop = FALSE]
+}
+
+# Missing copies of a measurement can be filled only within one profile.
+.profile_value <- function(x) {
+  present <- unique(x[!is.na(x)])
+  if (length(present) > 1L) {
+    stop("Conflicting values for one PK profile. Check grouping variables and parameter codes.")
+  }
+  present[1]
 }
 
 #' Collapse each element of a list of values into one label, `NA` when empty

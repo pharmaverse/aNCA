@@ -51,7 +51,7 @@
 .ratio_param_values <- function(df, ref_type = "analyte", param_var = "PARAM") {
   if (!param_var %in% names(df)) return(character(0))
   row_type <- if ("PPANMETH" %in% names(df)) {
-    aNCA:::.ratio_row_type(df$PPANMETH)
+    aNCA:::.ratio_row_type(df$PPANMETH, df)
   } else {
     rep(NA_character_, nrow(df))
   }

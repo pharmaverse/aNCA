@@ -35,7 +35,10 @@ l_pkpl01_mp(
 into separate listings. Default: \code{c("PPCAT", "PPSPEC")}.}
 
 \item{grouping_vars}{Character vector of key/header columns within each
-listing (shown as indented row keys). Default: \code{c("TRT01A", "USUBJID")}.}
+listing (shown as indented row keys). Default: \code{c("TRT01A", "USUBJID")}.
+Varying profile identifiers are retained as row keys before pivoting.
+Repeated measurements may supply a missing value within a profile, but
+conflicting values for the same cell are rejected.}
 
 \item{param_var}{Column whose unique values become display columns after
 pivoting wide. Default: \code{"PARAM"}.}

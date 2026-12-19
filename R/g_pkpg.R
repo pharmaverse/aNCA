@@ -75,7 +75,7 @@ p_pkpg03_boxp <- function(
     # AVISIT is included when present so multi-visit rows are preserved.
     if ("USUBJID" %in% names(df)) {
       dedup_cols <- intersect(c("USUBJID", strat_var, param_var, "AVISIT"), names(df))
-      df <- df[!duplicated(df[dedup_cols]), , drop = FALSE]
+      df <- .dedup_pk_profiles(df, dedup_cols, value_var)
     }
     var_labels(df) <- column_labels
     p <- ggplot2::ggplot(

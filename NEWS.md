@@ -2,7 +2,7 @@
 
 ## Bug Fixes
 
-* **Analyte ratios:** M/P tables, listings, and boxplots use configured ADPP ratios, including inverse directions, with explicit test/reference labels and separate dose and route profiles. Parameters for the same comparison share a page; point overlays retain recorded values, and missing ratios give setup guidance (#1450).
+* **Analyte ratios:** M/P tables, listings, and boxplots use configured ADPP ratios, including inverse directions, with explicit test/reference labels and separate dose, route and grouping profiles. Parameters for the same comparison share a page. Conflicting ratio codes prompt correction, and individual PK listings keep missing values with the correct dose (#1450).
 
 # aNCA 0.2.0
 

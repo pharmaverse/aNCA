@@ -11,7 +11,9 @@ calculate_table_ratios(res, ratio_table)
 
 \item{ratio_table}{Data.frame with columns:
 TestParameter, RefParameter, Reference, Test, AggregateSubject,
-AdjustingFactor, TestGroups, RefGroups, PPTESTCD.}
+AdjustingFactor, TestGroups, RefGroups, PPTESTCD.
+Duplicate definitions are calculated once. Use distinct parameter codes for
+different definitions so each result has an unambiguous export column.}
 }
 \value{
 The updated PKNCAresult object with added rows in the \code{result} data.frame.

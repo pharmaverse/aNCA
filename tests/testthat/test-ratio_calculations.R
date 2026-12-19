@@ -545,6 +545,93 @@ describe("calculate_table_ratios", {
     filter(USUBJID == 8) %>%
     mutate(PPORRESU = "ng/mL", PPSTRESU = "ng/mL")
 
+  it("pairs each analyte with the reference in its own supplemental group", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "FEDSTATE")
+    base <- subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1)
+    data <- bind_rows(
+      transform(base, FEDSTATE = "Fed", PPORRES = ifelse(PARAM == "A", 4, 1)),
+      transform(base, FEDSTATE = "Fasted", PPORRES = ifelse(PARAM == "A", 8, 6))
+    )
+    for (rows in list(data, data[rev(seq_len(nrow(data))), ])) {
+      run$result <- rows
+      ratios <- calculate_ratio_app(run, "CMAX", ref_group = "PARAM: A")
+      expect_equal(ratios$PPORRES[match(c("Fed", "Fasted"), ratios$FEDSTATE)], c(0.25, 0.75))
+    }
+  })
+
+  it("matches parent and metabolite despite different analyte flags", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "METABFL")
+    run$result <- transform(subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1),
+                            METABFL = ifelse(PARAM == "A", "", "Y"),
+                            PPORRES = ifelse(PARAM == "A", 4, 1))
+    expect_equal(calculate_ratio_app(run, "CMAX", ref_group = "PARAM: A")$PPORRES, 0.25)
+  })
+
+  it("averages subjects only within the matching dose and supplemental group", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "CONDITION")
+    base <- subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1)
+    ref <- subset(base, PARAM == "A")
+    run$result <- bind_rows(
+      transform(subset(base, PARAM == "B"), CONDITION = "Fed", PPORRES = 2),
+      transform(ref, CONDITION = "Fasted", PPORRES = 8),
+      transform(ref, CONDITION = "Fed", USUBJID = 1, PPORRES = 3),
+      transform(ref, CONDITION = "Fed", USUBJID = 2, PPORRES = 5),
+      transform(ref, CONDITION = "Fed", ATPTREF = 2, DOSNOA = 2, PPORRES = 11)
+    )
+    for (mode in c("if-needed", "yes")) {
+      ratios <- calculate_ratio_app(run, "CMAX", ref_group = "PARAM: A", aggregate_subject = mode)
+      expect_equal(ratios$PPORRES, 0.5)
+    }
+  })
+
+  it("compares doses within each supplemental group", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "CONDITION")
+    ref <- subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1 & PARAM == "A")
+    first <- bind_rows(transform(ref, CONDITION = "Fed", PPORRES = 4),
+                       transform(ref, CONDITION = "Fasted", PPORRES = 8))
+    first$ATPTREF <- "DOSE 1"
+    run$result <- bind_rows(first, transform(first, ATPTREF = "DOSE 2", DOSNOA = 2, start = 24,
+                                             end = 48, PPORRES = c(1, 6)))
+    ratios <- calculate_ratio_app(run, "CMAX", ref_group = "ATPTREF: DOSE 1")
+    expect_equal(ratios$PPORRES[match(c("Fed", "Fasted"), ratios$CONDITION)], c(0.25, 0.75))
+  })
+
+  it("checks generated codes against the other definitions in either order", {
+    config <- data.frame(
+      TestParameter = "CMAX", RefParameter = "CMAX", TestGroups = "(all other levels)",
+      RefGroups = "PARAM: A", AggregateSubject = "no", AdjustingFactor = c(1, 100),
+      PPTESTCD = c("", "RACMAX")
+    )
+    for (rows in list(config, config[2:1, ], transform(config, PPTESTCD = ""))) {
+      expect_error(
+        calculate_table_ratios(res_simple, rows), "RACMAX", class = "ratio_code_conflict"
+      )
+    }
+  })
+
+  it("rejects conflicting definitions but computes identical configurations once", {
+    config <- data.frame(
+      TestParameter = "CMAX", RefParameter = "CMAX", TestGroups = "(all other levels)",
+      RefGroups = "PARAM: A", AggregateSubject = "no", AdjustingFactor = 1, PPTESTCD = "SHARED"
+    )
+    app <- new.env()
+    source(system.file("shiny/modules/tab_nca.R", package = "aNCA"), local = app)
+    single <- calculate_table_ratios(res_simple, config)$result
+    repeated <- calculate_table_ratios(res_simple, rbind(config, config))$result
+    expect_equal(repeated$PPORRES, single$PPORRES)
+    for (other in list(transform(config, RefParameter = "CMIN"),
+                       transform(config, AdjustingFactor = 100))) {
+      error <- expect_error(
+        calculate_table_ratios(res_simple, rbind(config, other)), class = "ratio_code_conflict"
+      )
+      expect_match(app$.parse_pknca_error(error), "SHARED.*Assign a different code")
+    }
+  })
+
   it("computes correct ratio values for a single-row ratio table", {
     ratio_table <- data.frame(
       TestParameter = "CMAX",

@@ -393,6 +393,14 @@ describe("tlg_option_select_ui", {
     expect_false(grepl(">Treatment Ratio for Max Conc<", html))
   })
 
+  it("distinguishes a custom comparison from an annotated method in the sidebar", {
+    data <- data.frame(
+      PARAM = c("Configured", "Cmax"), PHASEID = "B", source = "raw",
+      PPANMETH = c("CMAX TO CMAX [PHASEID: A]", "From dose TO last sample [source: nominal]")
+    )
+    expect_identical(.ratio_param_values(data, "other"), "Configured")
+  })
+
   it("offers no ratio parameters when the data has no PPANMETH", {
     sample_data <- shiny::reactive(
       list(conc = list(data = data.frame(PARAM = "Max Conc")))

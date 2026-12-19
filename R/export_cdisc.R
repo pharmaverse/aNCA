@@ -330,6 +330,9 @@ export_cdisc <- function(res_nca, grouping_vars = character(0), flag_rules = NUL
     # Add the missing labels
     apply_labels()
 
+  # Keep the run's grouping keys available to TLGs without adding dataset columns.
+  groups <- .ratio_key_column(union(to_match_res_cols, grouping_vars))
+  attr(adpp, "nca_group_vars") <- intersect(groups, names(adpp))
   list(pp = pp, adpp = adpp, adnca = adnca)
 }
 

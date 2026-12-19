@@ -289,10 +289,15 @@ calculate_ratios.PKNCAresults <- function(
 #' @param ratio_table Data.frame with columns:
 #' TestParameter, RefParameter, Reference, Test, AggregateSubject,
 #' AdjustingFactor, TestGroups, RefGroups, PPTESTCD.
+#' Duplicate definitions are calculated once. Use distinct parameter codes for
+#' different definitions so each result has an unambiguous export column.
 #' @returns The updated PKNCAresult object with added rows in the `result` data.frame.
 #' @export
 calculate_table_ratios <- function(res, ratio_table) {
-  # Use lapply to process each row of ratio_table
+  # The wide results use PPTESTCD alone, without the comparison in PPANMETH.
+  ratio_table <- unique(ratio_table)
+  .check_ratio_codes(ratio_table$PPTESTCD)
+
   ratio_results <- lapply(seq_len(nrow(ratio_table)), function(i) {
     result <- calculate_ratio_app(
       res = res,
@@ -315,6 +320,13 @@ calculate_table_ratios <- function(res, ratio_table) {
     }
     result
   })
+  # Generated codes depend on the actual number of matched references.
+  # A definition can emit both individual and mean codes across subjects.
+  generated <- ratio_table$PPTESTCD == ""
+  if (any(generated)) {
+    emitted <- lapply(ratio_results[generated], function(x) unique(x[["PPTESTCD"]]))
+    .check_ratio_codes(c(ratio_table$PPTESTCD[!generated], unlist(emitted)))
+  }
   if (!"PPANMETH" %in% names(res$result)) {
     res$result$PPANMETH <- ""
   }
@@ -322,6 +334,17 @@ calculate_table_ratios <- function(res, ratio_table) {
   # Combine all results into the original PKNCAresult object
   res$result <- do.call(bind_rows, c(list(res$result), ratio_results))
   res
+}
+
+.check_ratio_codes <- function(codes) {
+  conflicts <- unique(codes[nzchar(codes) & duplicated(codes)])
+  if (length(conflicts)) {
+    stop(errorCondition(
+      paste0("Conflicting ratio definitions for PPTESTCD ", paste(conflicts, collapse = ", "),
+             ". Assign a different code to each comparison in Parameter Selection > Ratios."),
+      class = "ratio_code_conflict"
+    ))
+  }
 }
 
 #' Parse an interval parameter name with range suffix
@@ -394,6 +417,9 @@ calculate_ratio_app <- function(
   test_groups <- parsed_groups$test_groups
   ref_groups <- parsed_groups$ref_groups
 
+  interval_cols <- intersect(res$data$options$keep_interval_cols, names(result_data))
+  match_cols <- .match_ratio_profiles(match_cols, names(ref_groups), interval_cols)
+
   ratio_list <- lapply(seq_along(match_cols), function(ix) {
     calculate_ratios(
       data = result_data,
@@ -407,20 +433,33 @@ calculate_ratio_app <- function(
     )
   })
   ratio_list <- Filter(function(x) nrow(x) > 0, ratio_list)
-  all_ratios <- bind_rows(ratio_list)
+  if (length(ratio_list) < 2L) return(bind_rows(ratio_list))
 
-  if (nrow(all_ratios) == 0) {
-    return(all_ratios)
+  # Only "if-needed" produces two sets. Keep the aggregate fallback solely
+  # for test profiles without an individual match, irrespective of result code.
+  individual <- ratio_list[[1]]
+  aggregated <- ratio_list[[2]]
+  profile <- c(group_vars(res$data), interval_cols, "start", "end")
+  bind_rows(individual, anti_join(aggregated, individual, by = unique(profile)))
+}
+
+# The same profile restrictions apply to individual and mean denominators.
+# Route and between-subject contrasts have their own matching rules.
+.match_ratio_profiles <- function(match_cols, reference, interval_cols) {
+  if (!reference %in% c("PARAM", "ATPTREF", "DOSNOA")) return(match_cols)
+
+  # Measurements, analyte flags and subject descriptors can differ across
+  # comparable profiles. Keep the dose identifiers and supplemental groups.
+  profile <- setdiff(interval_cols, c(
+    "PARAM", "METABFL", "type_interval", "VOLUME", "VOLUMEU", "AVAL", "AVALU",
+    "USUBJID", "SUBJID", "AGE", "AGEU", "SEX", "RACE", "WTBL", "WTBLU"
+  ))
+  if (reference %in% c("ATPTREF", "DOSNOA")) {
+    # A comparison across doses must cross their linked times and dose numbers.
+    profile <- setdiff(profile, c("ATPTREF", "DOSNOA", "DOSEA", "DOSEU"))
+    match_cols <- lapply(match_cols, setdiff, c("start", "end", "ATPTREF", "DOSNOA"))
   }
-
-  # For if-needed: individual results (first in ratio_list) are preferred over
-  # aggregated ones. Dedup by subject + group without PPTESTCD so that individual
-  # (RACMAX) and aggregated (RACMAX (mean)) rows are treated as duplicates.
-  all_ratios %>%
-    distinct(
-      across(all_of(c(group_vars(res$data), "end"))),
-      .keep_all = TRUE
-    )
+  lapply(match_cols, union, profile)
 }
 
 #' Build match_cols for ratio calculation based on grouping, aggregation, and interval settings

@@ -434,6 +434,7 @@ tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
 #' @param e Error object.
 #' @returns String with html-formatted error message.
 .parse_pknca_error <- function(e) {
+  if (inherits(e, "ratio_code_conflict")) return(conditionMessage(e))
   msg <- conditionMessage(e)
 
   if (grepl("pk.calc.", msg)) {

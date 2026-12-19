@@ -56,7 +56,7 @@
     if (value_var %in% names(df)) {
       df <- df[order(is.na(df[[value_var]]), method = "radix"), , drop = FALSE]
     }
-    df <- df[!duplicated(df[dedup_cols]), , drop = FALSE]
+    df <- .dedup_pk_profiles(df, dedup_cols, value_var)
   }
 
   stat_block <- function(sub) {

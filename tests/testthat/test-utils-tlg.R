@@ -830,3 +830,130 @@ describe("sidebar label settings normalization", {
     }
   })
 })
+
+describe("configured ratio identity across ADPP outputs", {
+  check_outputs <- function(data, expected) {
+    for (rows in list(data, data[rev(seq_len(nrow(data))), ])) {
+      tables <- t_pkpt03_MP_col(rows)
+      listings <- l_pkpl01_mp(rows)
+      plots <- p_pkpg06_mp(rows)
+      expect_identical(names(tables), names(listings))
+      expect_identical(names(plots), names(listings))
+      expect_equal(sort(unname(vapply(tables, function(x) x$Mean, numeric(1)))),
+                   sort(unname(colMeans(expected))))
+      expect_true(all(vapply(tables, function(x) x$n == 2, logical(1))))
+      for (key in colnames(expected)) {
+        page <- grep(key, names(tables), fixed = TRUE)
+        expect_length(page, 1L)
+        if (length(page) != 1L) next
+        listing <- listings[[page]]
+        plotted <- plots[[page]]$data
+        subjects <- c("S1", "S2")
+        listed <- as.numeric(listing[["M/P Cmax"]])
+        expect_equal(listed, expected[match(listing$USUBJID, subjects), key])
+        expect_equal(as.numeric(plotted$AVAL), expected[match(plotted$USUBJID, subjects), key])
+      }
+    }
+  }
+
+  base <- subset(mp_adpp_fixture(), PARAMCD == "RACMAX" & ATPTREF == "DOSE 1")
+
+  it("keeps fed, fasted and custom groups separate across repeated dose records", {
+    data <- rbind(
+      transform(base, FEDSTATE = "Fed", PHASEID = "A", AVAL = c(0.25, 0.35)),
+      transform(base, FEDSTATE = "Fasted", PHASEID = "A", AVAL = c(0.75, 0.85)),
+      transform(base, FEDSTATE = "Fed", PHASEID = "B", AVAL = c(0.45, 0.55))
+    )
+    data <- rbind(data, data[1, ], transform(data[2, ], AVAL = NA_real_))
+    attr(data, "nca_group_vars") <- c("FEDSTATE", "PHASEID")
+    check_outputs(data, cbind(
+      "FEDSTATE: Fed / PHASEID: A" = c(0.25, 0.35),
+      "FEDSTATE: Fasted / PHASEID: A" = c(0.75, 0.85),
+      "FEDSTATE: Fed / PHASEID: B" = c(0.45, 0.55)
+    ))
+  })
+
+  it("preserves both comparisons in existing ADPP with a reused code", {
+    other <- transform(base, PPANMETH = "CMAX TO CMIN [PARAM: DrugA]", AVAL = c(2, 3))
+    check_outputs(rbind(base, other), cbind("CMAX TO CMAX" = c(0.5, 0.3), "CMAX TO CMIN" = c(2, 3)))
+  })
+
+  it("does not choose between conflicting measurements for one profile", {
+    ambiguous <- rbind(base, transform(base[1, ], AVAL = 0.7))
+    for (output in list(t_pkpt03_MP_col, l_pkpl01_mp, p_pkpg06_mp)) {
+      expect_error(output(ambiguous), "Conflicting values")
+    }
+  })
+
+  it("respects explicit splits when CSV drops the run's grouping attribute", {
+    data <- rbind(transform(base, PHASEID = "A"), transform(base, PHASEID = "B", AVAL = AVAL + 1))
+    attr(data, "nca_group_vars") <- "PHASEID"
+    path <- tempfile(fileext = ".csv")
+    write.csv(data, path, row.names = FALSE)
+    rows <- read.csv(path)
+    groups <- c("RATIO", "PHASEID")
+    tables <- t_pkpt03_MP_col(rows, list_vars = groups)
+    expect_equal(sort(unname(vapply(tables, function(d) d$Mean, numeric(1)))), c(0.4, 1.4))
+    plots <- p_pkpg06_mp(rows, list_vars = groups)
+    listings <- l_pkpl01_mp(rows, listgroup_vars = groups)
+    for (i in seq_along(tables)) {
+      values <- if (grepl("PHASEID: A", names(tables)[i])) c(0.5, 0.3) else c(1.5, 1.3)
+      expect_equal(plots[[i]]$data$AVAL, values)
+      expect_equal(as.numeric(listings[[i]][["M/P Cmax"]]), values)
+    }
+  })
+
+  it("validates only rows included in the requested output", {
+    data <- rbind(base, transform(base, PPSUMXF = "Y", AVAL = 99))
+    expect_equal(as.numeric(t_pkpt03_MP_col(data)[[1]]$Mean), 0.4)
+    expect_equal(p_pkpg06_mp(data)[[1]]$data$AVAL, c(0.5, 0.3))
+    expect_error(l_pkpl01_mp(data), "Conflicting values")
+    data <- rbind(base, transform(data, PARAM = "Other"))
+    out <- l_pkpl01_mp(data, param_filter = "M/P Cmax")
+    expect_equal(as.numeric(out[[1]][["M/P Cmax"]]), c(0.5, 0.3))
+  })
+
+  it("retains each treatment when custom strata pool treatments in either order", {
+    data <- rbind(transform(base, PHASEID = "A"),
+                  transform(base, PHASEID = "A", TRT01A = "20mg", AVAL = AVAL + 1))
+    for (rows in list(data, data[4:1, ])) {
+      tab <- t_pkpt03_MP_col(rows, strat_var = c("PHASEID", "PARAM"))[[1]]
+      expect_equal(as.numeric(tab$n), 4)
+      expect_equal(as.numeric(tab$Mean), 0.9)
+      plot <- p_pkpg06_mp(rows, strat_var = "PHASEID")[[1]]
+      expect_equal(sort(plot$data$AVAL), c(0.3, 0.5, 1.3, 1.5))
+    }
+  })
+
+  it("recognizes exported standard route without a std_route column", {
+    route <- transform(base, PPANMETH = "CMAX TO CMAX [std_route: intravascular]")
+    expect_equal(as.numeric(l_pkpl04_mp(route)[[1]][["M/P Cmax"]]), c(0.5, 0.3))
+  })
+
+  it("recognizes distinct custom source parameters", {
+    custom <- transform(base, PPANMETH = "Custom Peak TO Custom Trough [PARAM: DrugA]")
+    expect_equal(as.numeric(t_pkpt03_MP_col(custom)[[1]]$Mean), 0.4)
+  })
+
+  it("uses declared groups to distinguish metadata from a custom source comparison", {
+    data <- transform(base, source = "raw", PPANMETH = "DOSE TO LAST [source: nominal]")
+    expect_error(l_pkpl04_mp(data), "no ratio parameters")
+    attr(data, "nca_group_vars") <- "PHASEID"
+    data$PHASEID <- "B"
+    expect_error(l_pkpl04_mp(data), "no ratio parameters")
+    attr(data, "nca_group_vars") <- "source"
+    data$PPANMETH <- "CMAX TO CMAX [source: nominal]"
+    expect_equal(as.numeric(l_pkpl04_mp(data)[[1]][["M/P Cmax"]]), c(0.5, 0.3))
+  })
+
+  it("excludes annotated prose while retaining configured treatment ratios", {
+    data <- transform(base, PPANMETH = "CMAX TO CMAX [ATPTREF: DOSE 0]")
+    ordinary <- transform(base, PARAM = "Cmax", PARAMCD = "CMAX", AVAL = 99,
+                          PPANMETH = c("From dose TO last sample [source: nominal]",
+                                       "DOSE TO LAST [source: nominal]"))
+    out <- l_pkpl04_mp(rbind(data, ordinary))
+    expect_length(out, 1)
+    expect_equal(as.numeric(out[[1]][["M/P Cmax"]]), c(0.5, 0.3))
+    expect_error(l_pkpl04_mp(ordinary), "no ratio parameters")
+  })
+})
