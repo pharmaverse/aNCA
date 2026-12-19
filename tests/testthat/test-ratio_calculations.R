@@ -129,6 +129,55 @@ describe("calculate_ratios", {
     expect_true(all(grepl("RACMAX", ratios$PPTESTCD)))
   })
 
+  it("retains undefined ratios as missing values while preserving finite values", {
+    numerator <- c(2, 0, 2, 2, 2, NA_real_, Inf, -Inf, NaN, 0, 4, 1e308)
+    denominator <- c(0, 0, NA_real_, Inf, -Inf, 2, 2, 2, 2, 2, 2, 1e-308)
+    input <- data.frame(
+      USUBJID = rep(seq_along(numerator), 2),
+      PARAM = rep(c("A", "B"), each = length(numerator)),
+      PPTESTCD = "CMAX",
+      PPORRES = c(denominator, numerator),
+      PPSTRES = c(denominator, numerator),
+      PPORRESU = "ng/mL",
+      PPSTRESU = "ng/mL"
+    )
+
+    ratios <- calculate_ratios(
+      input, test_parameter = "CMAX", match_cols = "USUBJID",
+      ref_groups = data.frame(PARAM = "A"), test_groups = data.frame(PARAM = "B"),
+      adjusting_factor = 100, custom_pptestcd = "MPCMAX"
+    )
+
+    expected <- c(rep(NA_real_, 9), 0, 200, NA_real_)
+    expect_equal(ratios$USUBJID, seq_along(numerator))
+    expect_identical(ratios$PPORRES, expected)
+    expect_identical(ratios$PPSTRES, expected)
+    expect_true(all(ratios$PPTESTCD == "MPCMAX"))
+    expect_true(all(ratios$PPANMETH == "CMAX TO CMAX [PARAM: A]"))
+    expect_true(all(ratios$PPSTRESU == "fraction"))
+  })
+
+  it("handles undefined original and standard ratios independently after unit conversion", {
+    input <- data.frame(
+      USUBJID = rep(1:2, 2), PARAM = rep(c("A", "B"), each = 2),
+      PPTESTCD = "CMAX", PPORRES = c(2000, 0, 4, 4),
+      PPSTRES = c(0, 2000, 4, 4),
+      PPORRESU = rep(c("pg/mL", "ng/mL"), each = 2),
+      PPSTRESU = rep(c("pg/mL", "ng/mL"), each = 2)
+    )
+
+    ratios <- calculate_ratios(
+      input, test_parameter = "CMAX", match_cols = "USUBJID",
+      ref_groups = data.frame(PARAM = "A"), test_groups = data.frame(PARAM = "B"),
+      adjusting_factor = 100
+    )
+
+    expect_identical(ratios$PPORRES, c(200, NA_real_))
+    expect_identical(ratios$PPSTRES, c(NA_real_, 200))
+    expect_true(all(ratios$PPORRESU == "fraction"))
+    expect_true(all(ratios$PPSTRESU == "fraction"))
+  })
+
   it("handles unit conversions when needed and possible to convert", {
     res_with_diff_units <- res_simple
     res_with_diff_units$result <- res_simple$result %>%
@@ -496,6 +545,93 @@ describe("calculate_table_ratios", {
     filter(USUBJID == 8) %>%
     mutate(PPORRESU = "ng/mL", PPSTRESU = "ng/mL")
 
+  it("pairs each analyte with the reference in its own supplemental group", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "FEDSTATE")
+    base <- subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1)
+    data <- bind_rows(
+      transform(base, FEDSTATE = "Fed", PPORRES = ifelse(PARAM == "A", 4, 1)),
+      transform(base, FEDSTATE = "Fasted", PPORRES = ifelse(PARAM == "A", 8, 6))
+    )
+    for (rows in list(data, data[rev(seq_len(nrow(data))), ])) {
+      run$result <- rows
+      ratios <- calculate_ratio_app(run, "CMAX", ref_group = "PARAM: A")
+      expect_equal(ratios$PPORRES[match(c("Fed", "Fasted"), ratios$FEDSTATE)], c(0.25, 0.75))
+    }
+  })
+
+  it("matches parent and metabolite despite different analyte flags", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "METABFL")
+    run$result <- transform(subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1),
+                            METABFL = ifelse(PARAM == "A", "", "Y"),
+                            PPORRES = ifelse(PARAM == "A", 4, 1))
+    expect_equal(calculate_ratio_app(run, "CMAX", ref_group = "PARAM: A")$PPORRES, 0.25)
+  })
+
+  it("averages subjects only within the matching dose and supplemental group", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "CONDITION")
+    base <- subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1)
+    ref <- subset(base, PARAM == "A")
+    run$result <- bind_rows(
+      transform(subset(base, PARAM == "B"), CONDITION = "Fed", PPORRES = 2),
+      transform(ref, CONDITION = "Fasted", PPORRES = 8),
+      transform(ref, CONDITION = "Fed", USUBJID = 1, PPORRES = 3),
+      transform(ref, CONDITION = "Fed", USUBJID = 2, PPORRES = 5),
+      transform(ref, CONDITION = "Fed", ATPTREF = 2, DOSNOA = 2, PPORRES = 11)
+    )
+    for (mode in c("if-needed", "yes")) {
+      ratios <- calculate_ratio_app(run, "CMAX", ref_group = "PARAM: A", aggregate_subject = mode)
+      expect_equal(ratios$PPORRES, 0.5)
+    }
+  })
+
+  it("compares doses within each supplemental group", {
+    run <- res_simple
+    run$data$options$keep_interval_cols <- c(run$data$options$keep_interval_cols, "CONDITION")
+    ref <- subset(run$result, PPTESTCD == "CMAX" & ATPTREF == 1 & PARAM == "A")
+    first <- bind_rows(transform(ref, CONDITION = "Fed", PPORRES = 4),
+                       transform(ref, CONDITION = "Fasted", PPORRES = 8))
+    first$ATPTREF <- "DOSE 1"
+    run$result <- bind_rows(first, transform(first, ATPTREF = "DOSE 2", DOSNOA = 2, start = 24,
+                                             end = 48, PPORRES = c(1, 6)))
+    ratios <- calculate_ratio_app(run, "CMAX", ref_group = "ATPTREF: DOSE 1")
+    expect_equal(ratios$PPORRES[match(c("Fed", "Fasted"), ratios$CONDITION)], c(0.25, 0.75))
+  })
+
+  it("checks generated codes against the other definitions in either order", {
+    config <- data.frame(
+      TestParameter = "CMAX", RefParameter = "CMAX", TestGroups = "(all other levels)",
+      RefGroups = "PARAM: A", AggregateSubject = "no", AdjustingFactor = c(1, 100),
+      PPTESTCD = c("", "RACMAX")
+    )
+    for (rows in list(config, config[2:1, ], transform(config, PPTESTCD = ""))) {
+      expect_error(
+        calculate_table_ratios(res_simple, rows), "RACMAX", class = "ratio_code_conflict"
+      )
+    }
+  })
+
+  it("rejects conflicting definitions but computes identical configurations once", {
+    config <- data.frame(
+      TestParameter = "CMAX", RefParameter = "CMAX", TestGroups = "(all other levels)",
+      RefGroups = "PARAM: A", AggregateSubject = "no", AdjustingFactor = 1, PPTESTCD = "SHARED"
+    )
+    app <- new.env()
+    source(system.file("shiny/modules/tab_nca.R", package = "aNCA"), local = app)
+    single <- calculate_table_ratios(res_simple, config)$result
+    repeated <- calculate_table_ratios(res_simple, rbind(config, config))$result
+    expect_equal(repeated$PPORRES, single$PPORRES)
+    for (other in list(transform(config, RefParameter = "CMIN"),
+                       transform(config, AdjustingFactor = 100))) {
+      error <- expect_error(
+        calculate_table_ratios(res_simple, rbind(config, other)), class = "ratio_code_conflict"
+      )
+      expect_match(app$.parse_pknca_error(error), "SHARED.*Assign a different code")
+    }
+  })
+
   it("computes correct ratio values for a single-row ratio table", {
     ratio_table <- data.frame(
       TestParameter = "CMAX",
@@ -743,5 +879,99 @@ describe("calculate_ratio_app with interval parameters", {
 
     # RATIO2 values should be exactly 100x RATIO1
     expect_equal(sort(r2$PPORRES), sort(r1$PPORRES) * 100, tolerance = 1e-6)
+  })
+})
+
+describe("configured analyte ratios across NCA and sibling outputs", {
+  it("retains three ratios and their direction, dose and route on real example data", {
+    skip_if_not_installed("rlistings")
+    # Reproduce the three October 20 configurations with both routes and doses.
+    # The bolus subjects include the reported one- and two-subject treatment arms.
+    example <- subset(
+      adnca_example,
+      USUBJID %in% c("S1-01", "S1-06", "S1-07", "S1-08") &
+        ATPTREF %in% c("DOSE 1", "DOSE 2") & PCSPEC == "SERUM"
+    )
+    example <- create_metabfl(example, "Metab-DrugA")
+    nca_data <- PKNCA_create_data_object(example)
+    study_types <- unique(.derive_study_types(nca_data)$type)
+    selections <- setNames(rep(list(c("cmax", "auclast")), length(study_types)), study_types)
+    nca_data <- PKNCA_update_data_object(
+      nca_data, method = "lin up/log down",
+      selected_analytes = unique(example$PARAM),
+      selected_profile = unique(example$ATPTREF), selected_pcspec = "SERUM",
+      start_impute = TRUE, parameter_selections = selections,
+      keep_interval_cols = "TRT01A"
+    )
+    nca <- PKNCA_calculate_nca(nca_data)
+    nca$result$PPTESTCD <- translate_terms(nca$result$PPTESTCD, "PKNCA", "PPTESTCD")
+    configs <- data.frame(
+      TestParameter = c("AUCLST", "CMAX", "CMAX"),
+      RefParameter = c("AUCLST", "CMAX", "CMAX"),
+      TestGroups = "(all other levels)",
+      RefGroups = c("PARAM: DrugA", "PARAM: Metab-DrugA", "PARAM: DrugA"),
+      AggregateSubject = "no", AdjustingFactor = 1,
+      PPTESTCD = c("MRAUCLST", "MRCMAX", "MRCMAX11")
+    )
+    result <- calculate_table_ratios(nca, configs)
+    adpp <- export_cdisc(result, grouping_vars = c("TRT01A", "ATPTREF", "ROUTE"))$adpp
+    ratio_rows <- adpp[adpp$PARAMCD %in% configs$PPTESTCD, ]
+    profile_key <- function(df) paste(df$USUBJID, df$ATPTREF, df$ROUTE)
+    expect_equal(nrow(ratio_rows), 24L)
+
+    for (i in seq_len(nrow(configs))) {
+      code <- configs$PPTESTCD[i]
+      rows <- ratio_rows[ratio_rows$PARAMCD == code, ]
+      reference <- sub("PARAM: ", "", configs$RefGroups[i], fixed = TRUE)
+      base <- nca$result[nca$result$PPTESTCD == configs$TestParameter[i], ]
+      numerator <- base[base$PARAM != reference, ]
+      denominator <- base[base$PARAM == reference, ]
+      num_idx <- match(profile_key(rows), profile_key(numerator))
+      ref_idx <- match(profile_key(rows), profile_key(denominator))
+      expected <- numerator$PPSTRES[num_idx] / denominator$PPSTRES[ref_idx]
+      expect_equal(nrow(rows), 8L)
+      expect_setequal(rows$ATPTREF, c("DOSE 1", "DOSE 2"))
+      expect_setequal(rows$ROUTE, c("INTRAVENOUS BOLUS", "INTRAVENOUS DRIP"))
+      expect_false(anyNA(expected))
+      expect_equal(as.numeric(rows$AVAL), expected, tolerance = 1e-10)
+    }
+    direct <- ratio_rows[ratio_rows$PARAMCD == "MRCMAX11", ]
+    inverse <- ratio_rows[ratio_rows$PARAMCD == "MRCMAX", ]
+    ref_idx <- match(profile_key(direct), profile_key(inverse))
+    expect_equal(as.numeric(direct$AVAL * inverse$AVAL[ref_idx]), rep(1, 8), tolerance = 1e-10)
+
+    tables <- t_pkpt03_MP_col(adpp)
+    listings <- l_pkpl01_mp(adpp)
+    plots <- p_pkpg06_mp(adpp)
+    expect_length(tables, 8L)
+    expect_identical(names(listings), names(tables))
+    expect_identical(names(plots), names(tables))
+    observed <- character()
+    for (i in seq_along(plots)) {
+      plotted <- plots[[i]]$data
+      row_key <- paste(profile_key(plotted), plotted$PARAMCD)
+      adpp_key <- paste(profile_key(ratio_rows), ratio_rows$PARAMCD)
+      idx <- match(row_key, adpp_key)
+      expect_false(anyNA(idx))
+      expect_equal(as.numeric(plotted$AVAL), as.numeric(ratio_rows$AVAL[idx]), tolerance = 0)
+      observed <- c(observed, row_key)
+      listing <- as.data.frame(listings[[i]])
+      for (j in seq_len(nrow(plotted))) {
+        subject <- match(plotted$USUBJID[j], listing$USUBJID)
+        expect_equal(listing[[plotted$PARAM[j]]][subject], round(plotted$AVAL[j], 3))
+      }
+      summary <- tables[[i]]
+      for (j in seq_len(nrow(summary))) {
+        values <- plotted$AVAL[
+          plotted$TRT01A == summary$TRT01A[j] & plotted$PARAM == summary$PARAM[j]
+        ]
+        expect_equal(summary$n[j], length(values))
+        expect_equal(summary$Mean[j], round(mean(values), 3))
+        expect_equal(summary$Min[j], round(min(values), 3))
+        expect_equal(summary$Max[j], round(max(values), 3))
+      }
+    }
+    expect_equal(anyDuplicated(observed), 0L)
+    expect_setequal(observed, paste(profile_key(ratio_rows), ratio_rows$PARAMCD))
   })
 })

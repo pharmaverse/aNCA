@@ -9,6 +9,9 @@
 #'   into separate listings. Default: `c("PPCAT", "PPSPEC")`.
 #' @param grouping_vars Character vector of key/header columns within each
 #'   listing (shown as indented row keys). Default: `c("TRT01A", "USUBJID")`.
+#'   Varying profile identifiers are retained as row keys before pivoting.
+#'   Repeated measurements may supply a missing value within a profile, but
+#'   conflicting values for the same cell are rejected.
 #' @param param_var Column whose unique values become display columns after
 #'   pivoting wide. Default: `"PARAM"`.
 #' @param value_var Column containing the numeric analysis value. Default: `"AVAL"`.
@@ -78,22 +81,22 @@ l_pkpl01 <- function(
   }
 
   .make_wide_listing <- function(df) {
+    profile_keys <- intersect(c("USUBJID", "TRT01A"), names(df))
+    grouping_vars <- union(grouping_vars, .ratio_profile_vars(df))
     col_labels <- .pkpl_column_labels(df, param_var, unit_var)
 
     wide <- df %>%
       dplyr::mutate(
-        .val_fmt = round(as.numeric(.data[[value_var]]), 3)
+        .val_fmt = as.numeric(.data[[value_var]])
       ) %>%
       dplyr::select(dplyr::all_of(c(
         intersect(listgroup_vars, names(df)),
-        grouping_vars, param_var, ".val_fmt"
+        grouping_vars, profile_keys, param_var, ".val_fmt"
       ))) %>%
       tidyr::pivot_wider(
         names_from  = dplyr::all_of(param_var),
         values_from = ".val_fmt",
-        # When a subject has multiple rows for the same PARAM (e.g. multi-
-        # interval ADPP), take the first value rather than creating list-columns.
-        values_fn   = dplyr::first,
+        values_fn   = function(x) round(.profile_value(x), 3),
         values_fill = NA_real_
       )
 
@@ -139,31 +142,67 @@ l_pkpl01 <- function(
   }, character(1))
 }
 
-#' @describeIn l_pkpl01 Listing filtered to metabolite rows (pkpl01 M/P).
-#'   Uses the same METABFL -> PPCAT -> PARAM fallback as [t_pkpt03_MP_col()].
+#' @describeIn l_pkpl01 Listing of configured analyte ratios (pkpl01 M/P),
+#'   including inverse ratios. The `RATIO` subtitle identifies test / reference.
+#'   Displays the configured analyte ratios already present in ADPP, without
+#'   recalculating them. Defaults to splitting by `RATIO` and `PPSPEC`; varying
+#'   profile identifiers are retained too. Missing values remain blank and
+#'   summary-excluded records remain in the listing. Each page has subjects as
+#'   rows within treatment and configured parameters as columns. Parameters with
+#'   the same direction and profile share a page; a different direction or route
+#'   appears on a separate page. Parameter names and codes retain their ADPP
+#'   labels, including custom codes. See [t_pkpt03_MP_col()].
 #' @param ... Additional arguments forwarded to [l_pkpl01()].
 #' @export
-l_pkpl01_mp <- function(data, ...) {
-  l_pkpl01(filter_metabolite_rows(data, "l_pkpl01_mp"), ...)
+l_pkpl01_mp <- function(
+  data, listgroup_vars = c("RATIO", "PPSPEC"),
+  param_var = "PARAM", title = "Listing of Individual Analyte Ratios (Test / Reference)",
+  value_var = "AVAL", unit_var = "AVALU", ...
+) {
+  data <- filter_ratio_rows(data, "l_pkpl01_mp", ref_type = "analyte", value_var = value_var)
+  listings <- l_pkpl01(
+    data,
+    listgroup_vars = union(listgroup_vars, .ratio_profile_vars(data)),
+    param_var = param_var, title = title,
+    value_var = value_var, unit_var = unit_var,
+    ...
+  )
+  lapply(listings, function(listing) {
+    cols <- intersect(as.character(unique(data[[param_var]])), names(listing))
+    var_labels(listing)[cols] <- paste0(
+      var_labels(listing)[cols], " - Analyte Ratio (Test / Reference)"
+    )
+    listing
+  })
 }
 
-#' Individual Treatment Comparison Listing (pkpl04)
+#' Individual Treatment Ratio Listing (pkpl04)
 #'
-#' Produces a per-subject listing of individual PK parameter values organised
-#' for treatment comparison. Each listing page covers one PPCAT/PPSPEC
-#' combination. PK parameters become display columns (one column per PARAM value)
-#' and the rows are keyed by `TRT01A` and `USUBJID`.
+#' Produces a per-subject listing of the treatment ratios computed by
+#' **Parameter Selection > Ratios** during the NCA run. PK parameters become
+#' display columns (one column per PARAM value) and the rows are keyed by
+#' `TRT01A` and `USUBJID`.
 #'
 #' @details
-#' This listing shows the raw individual `AVAL` values from ADPP, not
-#' pre-computed ratios. If your ADPP contains NCA ratio parameters (e.g.
-#' metabolite-to-parent AUC ratios added via the aNCA ratio-calculation
-#' module), those parameters are displayed here just like any other PARAM row.
-#' The `_mp` suffix in the function name reflects its typical use with
-#' metabolite/parent ratio parameters, but no metabolite filtering is applied --
-#' all PARAM values in the data are included.
+#' Ratio rows are selected on the `" TO "` that `calculate_ratios()` writes into
+#' `PPANMETH`, and narrowed to those whose reference group is *not* the analyte
+#' column: treatment, dose profile, route or specimen references. Analyte
+#' references are omitted here and displayed by [l_pkpl01_mp()] instead.
+#'
+#' Ratios are computed as part of the NCA run, so a ratio added afterwards does
+#' not appear until the run is repeated. When the data holds no treatment ratios
+#' the listing errors with that instruction rather than silently listing raw
+#' parameter values, which are not ratios.
 #'
 #' @inheritParams l_pkpl01
+#' @param listgroup_vars Columns used to split the output into separate listings.
+#'   Defaults to the derived `RATIO` label, `PPCAT` and `PPSPEC`. Unlike a
+#'   metabolite/parent ratio, a treatment ratio compares one group against another
+#'   *within* an analyte, so its `RATIO` label ("DOSE 2 / DOSE 1") does not name
+#'   the analyte. `PPCAT` has to split the listings as well, or the parent's and
+#'   the metabolite's ratios share a column and `pivot_wider` keeps one of them.
+#'   Varying study, dose, visit, route and interval identifiers also split the
+#'   listings so distinct profiles are retained.
 #' @param grouping_vars Columns used to identify row keys before pivoting.
 #'   The parameter column is supplied separately by `param_var`.
 #'   Default: `c("TRT01A", "USUBJID")`.
@@ -181,9 +220,19 @@ l_pkpl01_mp <- function(data, ...) {
 #' @export
 l_pkpl04_mp <- function(
   data,
+  listgroup_vars = c("RATIO", "PPCAT", "PPSPEC"),
   grouping_vars = c("TRT01A", "USUBJID"),
-  title         = "Listing of Individual PK Parameter Values by Treatment",
+  title         = "Listing of Individual Treatment Ratios",
+  value_var     = "AVAL",
   ...
 ) {
-  l_pkpl01(data, grouping_vars = grouping_vars, title = title, ...)
+  data <- filter_ratio_rows(data, "l_pkpl04_mp", ref_type = "other", value_var = value_var)
+  l_pkpl01(
+    data,
+    listgroup_vars = union(listgroup_vars, .ratio_profile_vars(data)),
+    grouping_vars = grouping_vars,
+    title = title,
+    value_var = value_var,
+    ...
+  )
 }
