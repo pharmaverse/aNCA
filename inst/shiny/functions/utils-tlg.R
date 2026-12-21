@@ -68,6 +68,28 @@
   ), collapse = "\n"), data = resize_labels)
 }
 
+#' Prepare pre-NCA concentrations with the same exclusion columns as export_cdisc().
+#'
+#' Mapping retains unselected source columns. Only PKNCA's configured reason
+#' column combines the selected reasons and the user's manual exclusions.
+#' @param conc Processed PKNCA concentration object.
+#' @returns Concentration data with NCA markers derived from the active reasons.
+#' @noRd
+.tlg_pre_nca_data <- function(conc) {
+  data <- conc$data
+  if (is.null(data)) return(NULL)
+
+  # Discard stale input flags and reason columns before rebuilding them.
+  source <- conc$columns[["exclude"]]
+  reasons <- if (!is.null(source)) data[[source]]
+  stale <- c("NCAXFL", "NCAXFN", "exclude", grep("^NCA[0-9]+XRSN?$", names(data), value = TRUE))
+  data <- dplyr::select(data, -dplyr::any_of(stale))
+  if (is.null(reasons)) return(data)
+
+  data$exclude <- reasons
+  aNCA:::.create_nca_excl_columns(data, "exclude")
+}
+
 #' Keep supported text labels from a settings payload, keyed by catalog name.
 #'
 #' Unknown catalog entries/options and malformed values cannot replace defaults.
@@ -86,8 +108,16 @@
   if (length(keys) < length(saved)) {
     warning("Ignored unknown or invalid TLG labels in settings.", call. = FALSE)
   }
+  # Older settings saved this automatic listing note as editable text.
+  # Restore the current default so only displayed markers generate notes.
+  legacy_note <- "*: Subjects excluded from the summary table and mean plots"
   labels <- lapply(keys, function(key) {
-    .normalize_tlg_label_entry(saved[[key]], definitions[[key]]$options)
+    def <- definitions[[key]]
+    entry <- .normalize_tlg_label_entry(saved[[key]], def$options)
+    if (identical(def$type, "Listing") && identical(entry$footnote, legacy_note)) {
+      entry$footnote <- def$options$footnote$default
+    }
+    entry
   })
   labels <- setNames(labels, keys)
   labels[lengths(labels) > 0L]

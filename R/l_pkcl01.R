@@ -5,6 +5,8 @@
 #' values and/or number of digits displayed.
 #'
 #' @param data A data frame containing the PK concentration data.
+#' @param marker_data Full source dataset used to assign exclusion markers. Defaults
+#'   to `data`. Supply the original dataset when listing a subset of its rows.
 #' @param listgroup_vars A character vector specifying the variables to separate lists.
 #' @param grouping_vars A character vector specifying the grouping variables within each list.
 #' @param displaying_vars A character vector specifying the variables to display in the listing.
@@ -21,6 +23,14 @@
 #'   - Groups the data based on the specified grouping variables.
 #'   - Formats the 0 and NA values as defined by the formatting table.
 #'   - Creates a listing for each unique combination of the grouping variables.
+#'
+#' Excluded records retain their markers even when the concentration is missing.
+#' Markers are appended to the configured `na_str` for missing values.
+#' Summary reasons in `PKSUM1RS` use `*`, `**`, ... and NCA reasons in
+#' `NCA<n>XRS` (or raw `exclude`) use `#`, `##`, ... in sorted reason order.
+#' Multiple reasons are separated by commas. A bare marker is reserved for
+#' unspecified exclusions when present. Each listing explains only its displayed
+#' markers, using a shared dictionary across all listing groups.
 #'
 #' The `formatting_vars_table` should be a data frame with the following columns:
 #'   - `var_name`: The name of the variable.
@@ -83,7 +93,8 @@ l_pkcl01 <- function(
   title = paste0("Listing of PK Concentration by Treatment Group,",
                  "Subject and Nominal Time, PK Population"),
   subtitle = NULL,
-  footnote = "*: Subjects excluded from the summary table and mean plots"
+  footnote = NULL,
+  marker_data = data
 ) {
 
   if (!requireNamespace("rlistings", quietly = TRUE)) {
@@ -202,6 +213,24 @@ l_pkcl01 <- function(
         ifelse(. == 0, format_zero[cur_column()], as.character(.))
     ))
 
+  value_vars <- intersect(c("AVALC", "AVAL"), displaying_vars)
+  na_str <- coalesce(
+    formatting_vars_table$na_str[match(value_vars[1], formatting_vars_table$var_name)],
+    "NA"
+  )
+  sum_dictionary <- .exclusion_details(
+    marker_data, "PKSUMXF", .SUMMARY_EXCLUSION_MARKER, summary_only = TRUE
+  )$dictionary
+  nca_dictionary <- .exclusion_details(
+    marker_data, "NCAXFL", .NCA_EXCLUSION_MARKER
+  )$dictionary
+  data_grouped <- .mark_sum_excl_vals(
+    data_grouped, "PKSUMXF", value_vars, na_str, dictionary = sum_dictionary
+  )
+  data_grouped <- .mark_nca_excl_vals(
+    data_grouped, "NCAXFL", value_vars, na_str, dictionary = nca_dictionary
+  )
+
   # Make sure the data stays labelled
   var_labels(data_grouped) <- c(var_labels(data), id_list = "id")
   var_labels(data_grouped) <- ifelse(is.na(var_labels(data_grouped)),
@@ -233,7 +262,21 @@ l_pkcl01 <- function(
     title <- parse_annotation(data = list_data, text = title)
     list_titles <- gsub("<br>", "\n", parse_annotation(data = list_data,
                                                        text = subtitle))
-    footnote <- parse_annotation(data = list_data, text = footnote)
+    footnote <- .listing_footnote(list_data, footnote)
+    if (length(value_vars) > 0) {
+      footnote <- .add_sum_excl_footnote(
+        footnote,
+        list_data,
+        "PKSUMXF",
+        dictionary = sum_dictionary
+      )
+      footnote <- .add_nca_excl_footnote(
+        footnote,
+        list_data,
+        "NCAXFL",
+        dictionary = nca_dictionary
+      )
+    }
 
 
     # Build the listing object
@@ -281,6 +324,7 @@ l_pkcl01_tad <- function(data, ...) {
 #'   through `...` while the wrapper also sets one is a duplicate-argument error
 #'   at render time.
 #' @param ... Additional arguments forwarded to [l_pkcl01()].
+#' @inheritParams l_pkcl01
 #'
 #' @return A named list of `listing_df` objects.
 #' @details `PCSPEC` is required to identify urine records. Missing specimen
@@ -304,7 +348,8 @@ l_pkcl02_uri <- function(
     "Listing of Urine PK Concentration and Volume ",
     "by Treatment Group, Subject and Nominal Time, PK Population"
   ),
-  ...
+  ...,
+  marker_data = data
 ) {
   if (!all(toupper(urine_specs) %in% "URINE")) {
     .tlg_warn(
@@ -317,8 +362,8 @@ l_pkcl02_uri <- function(
       "Provide PCSPEC to identify urine concentration records."
     )
   }
-  data <- filter(data, toupper(.data$PCSPEC) %in% "URINE")
-  if (nrow(data) == 0) {
+  urine <- filter(data, toupper(.data$PCSPEC) %in% "URINE")
+  if (nrow(urine) == 0) {
     stop(
       "l_pkcl02_uri: no urine concentration data found. ",
       "Ensure PCSPEC contains URINE (case-insensitive)."
@@ -327,11 +372,12 @@ l_pkcl02_uri <- function(
 
   if (is.null(displaying_vars)) {
     vol_vars        <- intersect(c("VOLUME", "VOLUMEU"), names(data))
-    displaying_vars <- c("NFRLT", "AFRLT", "AVAL", vol_vars)
+    displaying_vars <- c("NFRLT", "AFRLT", vol_vars, "AVAL")
   }
 
   l_pkcl01(
-    data,
+    urine,
+    marker_data = marker_data,
     listgroup_vars  = listgroup_vars,
     displaying_vars = displaying_vars,
     title = title,

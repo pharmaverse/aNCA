@@ -225,8 +225,7 @@ server <- function(input, output, session) {
     }
 
     # Dismiss loading popup unless NCA auto-run will handle it
-    nca_ran <- isTRUE(session$userData$auto_replay_nca_ran)
-    if (target_tab != "nca" || !nca_ran) {
+    if (!isTRUE(session$userData$auto_replay_run_nca)) {
       session$userData$auto_replay_active <- FALSE
       shiny::removeModal()
       log_success("Auto-replay: session restored.")
@@ -245,8 +244,8 @@ server <- function(input, output, session) {
   # TLG
   tab_tlg_server(
     "tlg",
-    tab_nca_outputs$processed_pknca_data,
-    adpp = tab_nca_outputs$adpp,
+    tab_nca_outputs$cdisc,
+    pknca_data = tab_nca_outputs$processed_pknca_data,
     settings_override = tab_data_outputs$settings_override
   )
 

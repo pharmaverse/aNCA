@@ -15,10 +15,11 @@ l_pkpl01(
   title = "Listing of Individual PK Parameters",
   subtitle = NULL,
   footnote = NULL,
-  param_filter = NULL
+  param_filter = NULL,
+  marker_data = data
 )
 
-l_pkpl01_mp(data, ...)
+l_pkpl01_mp(data, ..., marker_data = data)
 }
 \arguments{
 \item{data}{A CDISC ADPP data frame (from \code{export_cdisc()$adpp}).}
@@ -47,6 +48,9 @@ syntax. Defaults to the unique values of \code{listgroup_vars}.}
 \item{param_filter}{Optional character vector of values from \code{param_var} to
 display as columns. \code{NULL} or an empty vector (default) keeps all parameters.}
 
+\item{marker_data}{Full source dataset used to assign exclusion markers. Defaults
+to \code{data}. Supply the original dataset when listing a subset of its rows.}
+
 \item{...}{Additional arguments forwarded to \code{\link[=l_pkpl01]{l_pkpl01()}}.}
 }
 \value{
@@ -57,6 +61,13 @@ combination), suitable for printing in a Shiny \code{verbatimTextOutput}.
 Creates individual-level listings of PK parameters from ADPP data using the
 same engine as \code{\link[=l_pkcl01]{l_pkcl01()}}.  Returns one listing per unique combination of
 \code{listgroup_vars} (default: \code{PPCAT} x \code{PPSPEC}).
+}
+\details{
+Values flagged with \code{PPSUMXF == "Y"} retain summary-exclusion markers,
+including missing values. Reasons in \code{PPSUMRSN} use \code{*}, \verb{**}, ... in sorted
+order, separated by commas for multiple reasons. A bare \code{*} is reserved for
+unspecified exclusions when present. The dictionary is shared across listing
+groups and parameter selections; footnotes describe only displayed records.
 }
 \section{Functions}{
 \itemize{

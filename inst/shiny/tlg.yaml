@@ -588,8 +588,9 @@ l_pkcl01:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
-      default: "*: Subjects excluded from the summary table and mean plots"
+      default: ""
     .group_label_2: "Grouping"
     listgroup_vars:
       label: "Table grouping variables"
@@ -608,7 +609,7 @@ l_pkcl01:
       type: select
       choices: .colnames
       multiple: true
-      default: ["NFRLT", "AFRLT", "AVALC"]
+      default: ["NFRLT", "AFRLT", "AVAL"]
     .help_columns: "Choose data columns to display alongside the listing grouping variables. Clear the selection to use the default columns."
     .group_label_3: "Formatting"
     formatting_vars_table:
@@ -671,8 +672,9 @@ l_pkcl01_tad:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
-      default: "*: Subjects excluded from the summary table and mean plots"
+      default: ""
     .group_label_2: "Grouping"
     listgroup_vars:
       label: "Table grouping variables"
@@ -749,8 +751,9 @@ l_pkcl02_uri:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
-      default: "*: Subjects excluded from the summary table and mean plots"
+      default: ""
     .help_specimen: "This listing includes only urine records (PCSPEC = URINE, ignoring case). Specimen information is required."
     .group_label_3: "Grouping"
     listgroup_vars:
@@ -824,8 +827,9 @@ l_pkpl01:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
-      default: "*: Subjects excluded from the summary table and mean plots"
+      default: ""
     .group_label_2: "Grouping"
     listgroup_vars:
       label: "Table grouping variables"
@@ -883,8 +887,9 @@ l_pkpl01_mp:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
-      default: "*: Subjects excluded from the summary table and mean plots"
+      default: ""
     .group_label_2: "Grouping"
     listgroup_vars:
       label: "Table grouping variables"
@@ -943,8 +948,9 @@ l_pkpl04_mp:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
-      default: "*: Subjects excluded from the summary table and mean plots"
+      default: ""
     .group_label_2: "Grouping"
     listgroup_vars:
       label: "Table grouping variables"

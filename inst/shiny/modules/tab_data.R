@@ -121,7 +121,9 @@
   # auto_replay_active is set by the priority-10 observer in
   # tab_data_server, which fires before this function runs.
   session$userData$auto_replay_target_tab <- override$tab %||% ""
-  session$userData$auto_replay_nca_ran <- isTRUE(override$nca_ran)
+  # Restore prior NCA results for both tabs. Pre-NCA TLG sessions stay pre-NCA.
+  session$userData$auto_replay_run_nca <- isTRUE(override$nca_ran) &&
+    session$userData$auto_replay_target_tab %in% c("nca", "tlg")
   has_filters <- !is.null(override$filters) && length(override$filters) > 0
   session$userData$auto_replay_filter_pending <- has_filters
   log_info("Auto-replay: settings detected, will auto-advance.")
@@ -147,6 +149,17 @@
   })
 }
 
+#' Wait for processed rows for TLG replay. Mapping can change the visible
+#' tab again in the same reactive flush, especially when there are no filters.
+#' @noRd
+.replay_pknca_data <- function(pknca_data, processed_ready, session) {
+  if (isTRUE(session$userData$auto_replay_run_nca) &&
+        identical(session$userData$auto_replay_target_tab, "tlg")) {
+    req(processed_ready())
+  }
+  pknca_data()
+}
+
 #' Set up auto-replay observers for restoring a session from settings.
 #' Wires up the pipeline: settings upload -> mapping -> filtering ->
 #' preview -> signal ready. Includes a 15s safety timeout.
@@ -164,11 +177,13 @@
                                trigger_mapping_submit,
                                processed_data, pknca_data, session) {
   auto_replay_ready <- reactiveVal(FALSE)
+  processed_ready <- reactiveVal(FALSE)
   # Step 1: Detect settings upload and trigger mapping submission.
   observeEvent(uploaded_data$settings_override(), {
     override <- uploaded_data$settings_override()
     if (is.null(override) || is.null(override$mapping)) return()
     auto_replay_ready(FALSE)
+    processed_ready(FALSE)
     .start_auto_replay(
       override, auto_replay, data_step, trigger_mapping_submit, session
     )
@@ -213,12 +228,13 @@
       session$userData$auto_replay_filter_pending <- FALSE
       return()
     }
+    processed_ready(TRUE)
     data_step("preview")
     updateTabsetPanel(session, "data_navset", selected = "Preview")
   })
 
   # Step 4: Signal that data processing is complete.
-  observeEvent(pknca_data(), {
+  observeEvent(.replay_pknca_data(pknca_data, processed_ready, session), {
     if (!auto_replay()) return()
     if (is.null(pknca_data())) {
       auto_replay(FALSE)

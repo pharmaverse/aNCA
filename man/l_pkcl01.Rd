@@ -13,7 +13,8 @@ l_pkcl01(
   title = paste0("Listing of PK Concentration by Treatment Group,",
     "Subject and Nominal Time, PK Population"),
   subtitle = NULL,
-  footnote = "*: Subjects excluded from the summary table and mean plots"
+  footnote = NULL,
+  marker_data = data
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ l_pkcl01(
 \item{subtitle}{A character string to parse specifying the subtitle to use for each list.}
 
 \item{footnote}{A character string to parse specifying the footnote of the listing table.}
+
+\item{marker_data}{Full source dataset used to assign exclusion markers. Defaults
+to \code{data}. Supply the original dataset when listing a subset of its rows.}
 }
 \value{
 A list of listings, each corresponding to a unique combination of
@@ -49,6 +53,14 @@ The function performs the following steps:
 \item Formats the 0 and NA values as defined by the formatting table.
 \item Creates a listing for each unique combination of the grouping variables.
 }
+
+Excluded records retain their markers even when the concentration is missing.
+Markers are appended to the configured \code{na_str} for missing values.
+Summary reasons in \code{PKSUM1RS} use \code{*}, \verb{**}, ... and NCA reasons in
+\verb{NCA<n>XRS} (or raw \code{exclude}) use \verb{#}, \verb{##}, ... in sorted reason order.
+Multiple reasons are separated by commas. A bare marker is reserved for
+unspecified exclusions when present. Each listing explains only its displayed
+markers, using a shared dictionary across all listing groups.
 
 The \code{formatting_vars_table} should be a data frame with the following columns:
 \itemize{

@@ -39,12 +39,19 @@ local({
 },
 envir = parent.env(environment()))
 
-test_data <- reactive(list(conc = list(data = data.frame(
-  USUBJID = c("S1", "S2"),
-  PCSPEC  = c("PLASMA", "PLASMA"),
-  AVAL    = c(1, 2),
-  stringsAsFactors = FALSE
-))))
+test_data <- reactive(list(
+  adnca = data.frame(
+    USUBJID = c("S1", "S2"),
+    PCSPEC  = c("PLASMA", "PLASMA"),
+    AVAL    = c(1, 2),
+    stringsAsFactors = FALSE
+  ),
+  adpp = data.frame(
+    USUBJID = c("S1", "S2"),
+    AVAL    = c(3, 4),
+    stringsAsFactors = FALSE
+  )
+))
 
 describe("tab_tlg_server: add-picker selection", {
   it("sets Selection = TRUE for exactly the checked ids on confirm", {
@@ -113,6 +120,16 @@ describe("tab_tlg_server: Order Details edit write-back", {
 })
 
 describe("tab_tlg_server: data boundary", {
+  it("preserves study grouping metadata and the CDISC analyte and specimen aliases", {
+    pknca <- FIXTURE_PKNCA_DATA
+    expected <- setdiff(names(PKNCA::getGroups(pknca$conc)), pknca$conc$columns$subject)
+    expected <- union(expected, c("PPCAT", "PPSPEC"))
+    testServer(tab_tlg_server, args = list(data = test_data, pknca_data = reactive(pknca)), {
+      expect_setequal(grouping_vars(), expected)
+      expect_false(any(c("NFRLT", "NRRLT", "USUBJID") %in% grouping_vars()))
+    })
+  })
+
   adnca_df <- data.frame(
     USUBJID = c("S1", "S2"), AVAL = c(1, 2),
     PKSUMXF = c("Y", NA_character_), stringsAsFactors = FALSE
@@ -130,8 +147,7 @@ describe("tab_tlg_server: data boundary", {
     shiny::testServer(
       tab_tlg_server,
       args = list(
-        data = shiny::reactive(list(conc = list(data = adnca_df))),
-        adpp = shiny::reactive(adpp_df)
+        data = shiny::reactive(list(adnca = adnca_df, adpp = adpp_df))
       ),
       {
         expect_equal(attr(conc_data()$AVAL, "label"), "Analysis Value")
@@ -147,8 +163,7 @@ describe("tab_tlg_server: data boundary", {
     shiny::testServer(
       tab_tlg_server,
       args = list(
-        data = shiny::reactive(list(conc = list(data = adnca_df))),
-        adpp = shiny::reactive(adpp_df)
+        data = shiny::reactive(list(adnca = adnca_df, adpp = adpp_df))
       ),
       {
         expect_equal(nrow(conc_data()), 2)
@@ -176,12 +191,121 @@ render_tlg_panels <- function(output) {
 }
 
 describe("tab_tlg_server: TLG export registry", {
+  it("keeps specimen and parameter in ADPP rows without repeating the analyte split", {
+    adpp <- data.frame(
+      USUBJID = c("S1", "S2"), PPCAT = "Drug A", PPSPEC = c("SERUM", "PLASMA"),
+      PARAM = "Cmax", AVAL = c(5, 9), TRT01A = "10mg"
+    )
+    testServer(tab_tlg_server, args = list(
+      data = reactive(list(adnca = FIXTURE_CONC_DATA, adpp = adpp)),
+      pknca_data = reactive(FIXTURE_PKNCA_DATA)
+    ), {
+      id <- match("t_pkpt03_col", names(.TLG_DEFINITIONS))
+      order <- tlg_order()
+      order$Selection <- order$id == id
+      tlg_order(order)
+      session$setInputs(submit_tlg_order = 1)
+      render_tlg_panels(output)
+      html <- output[[paste0(id, "_tbl-options")]]$html
+      rows <- strsplit(html, 'strat_var-select"', fixed = TRUE)[[1]]
+      options <- strsplit(tail(rows, 1), "</select>", fixed = TRUE)[[1]][1]
+      expect_match(options, 'value="PPSPEC" selected', fixed = TRUE)
+      expect_match(options, 'value="PARAM" selected', fixed = TRUE)
+      expect_false(grepl('value="PPCAT" selected', options, fixed = TRUE))
+    })
+  })
+
+  it("renders before NCA and updates the submitted listing when CDISC becomes available", {
+    conc <- FIXTURE_CONC_DATA[1:2, ]
+    conc$TRT01A <- "Treatment A"
+    conc$AVAL <- c(1, 2)
+    results <- reactiveVal(NULL)
+    cdisc <- reactive({
+      req(results())
+      results()
+    })
+    processed <- reactive(list(conc = list(data = conc)))
+    testServer(tab_tlg_server, args = list(data = cdisc, pknca_data = processed), {
+      session$flushReact()
+      order <- tlg_order()
+      order$Selection <- names(.TLG_DEFINITIONS) == "l_pkcl01"
+      tlg_order(order)
+      session$setInputs(submit_tlg_order = 1)
+      render_tlg_panels(output)
+      session$elapse(1000)
+      listing <- function() .collect_tlg_outputs()$l_pkcl01$items[[1]]
+      expect_equal(as.character(listing()$AVAL), c("1", "2"))
+      expect_length(attr(listing(), "main_footer"), 0)
+      expect_error(adpp_data(), "Run NCA first")
+
+      final <- transform(conc, AVAL = c(3, NA), PKSUMXF = c("", "Y"), PKSUM1RS = c("", "Late"))
+      results(list(adnca = final, adpp = data.frame(AVAL = 7)))
+      session$flushReact()
+      session$elapse(1000)
+      expect_equal(as.vector(listing()$AVAL), c("3", "NA*"))
+      expect_match(attr(listing(), "main_footer"), 'PKSUMXF = "Y", PKSUM1RS = "Late"', fixed = TRUE)
+      expect_equal(as.vector(adpp_data()$AVAL), 7)
+    })
+  })
+
+  it("uses mapped and manual NCA reasons before and after running NCA", {
+    raw <- data.frame(
+      STUDYID = "S1", USUBJID = "S1-01", TRT01A = "Drug", PARAM = "A", PCSPEC = "SERUM",
+      DOSETRT = "A", DOSEA = 100, DOSEU = "mg", ROUTE = "IV", ADOSEDUR = 0.5, ATPTREF = 1,
+      AFRLT = 1:5, ARRLT = 1:5, NFRLT = 1:5, NRRLT = 1:5, RRLTU = "hour",
+      AVAL = 5:1, AVALU = "ng/mL"
+    )
+    mapping <- as.list(setNames(names(raw), names(raw)))
+    raw$CUSTOM <- c("", "Mapped", "", "", "")
+    raw$NCA9XRS <- c("", "", "", "Unused", "")
+    mapping$NCAwXRS <- "CUSTOM"
+    pk <- suppressMessages(PKNCA_create_data_object(raw, mapping))
+    pk <- PKNCA_update_data_object(
+      pk, "linear", "A", 1, "SERUM", start_impute = FALSE,
+      exclusion_list = list(list(rows = 3, reason = "Manual", exclude_nca = TRUE)),
+      parameter_selections = list("Single IV Infusion" = "cmax"),
+      int_parameters = data.frame(
+        parameter = character(), start_auc = numeric(), end_auc = numeric()
+      )
+    )
+
+    results <- reactiveVal(NULL)
+    testServer(tab_tlg_server, args = list(
+      data = reactive({
+        req(results())
+        results()
+      }),
+      pknca_data = reactive(pk)
+    ), {
+      session$flushReact()
+      order <- tlg_order()
+      order$Selection <- names(.TLG_DEFINITIONS) == "l_pkcl01"
+      tlg_order(order)
+      session$setInputs(submit_tlg_order = 1)
+      render_tlg_panels(output)
+      session$elapse(1000)
+      listing <- function() .collect_tlg_outputs()$l_pkcl01$items[[1]]
+      before <- listing()
+      expect_equal(as.vector(before$AVAL), c("5", "4##", "3#", "2", "1"))
+      expect_equal(attr(before, "main_footer"), c(
+        '# NCA excluded record: NCA2XRS = "Manual".',
+        '## NCA excluded record: NCA1XRS = "Mapped".'
+      ))
+
+      results(export_cdisc(PKNCA_calculate_nca(pk)))
+      session$flushReact()
+      session$elapse(1000)
+      expect_identical(as.vector(listing()$AVAL), as.vector(before$AVAL))
+      expect_identical(attr(listing(), "main_footer"), attr(before, "main_footer"))
+    })
+  })
+
   it("preserves edited labels in rebuilt panels and exports after submitting the order again", {
     conc <- FIXTURE_CONC_DATA[FIXTURE_CONC_DATA$USUBJID == 1, ]
     conc$TRT01A <- "Treatment A"
     testServer(
       tab_tlg_server,
-      args = list(data = reactive(list(conc = list(data = conc)))),
+      args = list(data = reactive(list(adnca = conc))),
       {
         session$flushReact()
         table_id <- match("t_pkct01", names(.TLG_DEFINITIONS))
@@ -343,7 +467,7 @@ describe("tab_tlg_server: sidebar label settings", {
     conc$TRT01A <- "Treatment A"
     restored <- reactiveVal(NULL)
     testServer(tab_tlg_server, args = list(
-      data = reactive(list(conc = list(data = conc))), settings_override = restored
+      data = reactive(list(adnca = conc)), settings_override = restored
     ), {
       # Reading before registration must not cache an empty export forever.
       expect_identical(session$userData$tlg_labels(), list())
@@ -409,6 +533,61 @@ describe("tab_tlg_server: sidebar label settings", {
       expect_equal(session$userData$tlg_labels()$t_pkct01$title,
                    .TLG_DEFINITIONS$t_pkct01$options$title$default)
       expect_null(session$userData$tlg_labels()$p_pkpg02_doseprop)
+    })
+  })
+
+  it("drops only the old automatic listing footnote when restoring settings", {
+    legacy <- "*: Subjects excluded from the summary table and mean plots"
+    saved <- list(
+      l_pkcl01 = list(footnote = legacy, title = "Saved title"),
+      l_pkpl01 = list(footnote = legacy),
+      l_pkcl02_uri = list(footnote = paste(legacy, "Study note")),
+      t_pkct01 = list(footnote = legacy)
+    )
+    conc <- transform(
+      FIXTURE_CONC_DATA[1:2, ], TRT01A = "Drug", PARAM = c("A", "B"),
+      AVAL = c(1, 2), PKSUMXF = c("Y", ""), PKSUM1RS = c("Late", "")
+    )
+    restored <- reactiveVal(NULL)
+    testServer(tab_tlg_server, args = list(
+      data = reactive(list(adnca = conc)), settings_override = restored
+    ), {
+      .apply_uploaded_settings(
+        list(list(type = "settings", content = list(tlg_labels = saved), name = "settings.yaml")),
+        list(), restored, reactiveVal(NULL), session, session$ns
+      )
+      session$flushReact()
+      expected <- saved
+      expected$l_pkcl01$footnote <- ""
+      expected$l_pkpl01$footnote <- ""
+      expect_identical(session$userData$tlg_labels(), expected)
+
+      order <- tlg_order()
+      order$Selection <- names(.TLG_DEFINITIONS) == "l_pkcl01"
+      tlg_order(order)
+      session$setInputs(submit_tlg_order = 1)
+      render_tlg_panels(output)
+      session$elapse(1000)
+      items <- .collect_tlg_outputs()$l_pkcl01$items
+      expect_equal(as.vector(items[[1]]$AVAL), "1*")
+      expect_length(attr(items[[1]], "main_footer"), 1)
+      expect_match(
+        attr(items[[1]], "main_footer"), 'PKSUMXF = "Y", PKSUM1RS = "Late"', fixed = TRUE
+      )
+      expect_equal(as.vector(items[[2]]$AVAL), "2")
+      expect_length(attr(items[[2]], "main_footer"), 0)
+
+      raw_note <- "Study $STUDYID\nReviewed"
+      restored(list(tlg_labels = list(l_pkcl01 = list(footnote = raw_note))))
+      session$flushReact()
+      session$elapse(1000)
+      items <- .collect_tlg_outputs()$l_pkcl01$items
+      expect_identical(session$userData$tlg_labels()$l_pkcl01$footnote, raw_note)
+      expect_equal(formatters::main_footer(items[[1]]), c(
+        "Study S1", "Reviewed",
+        '* Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "Late").'
+      ))
+      expect_equal(formatters::main_footer(items[[2]]), c("Study S1", "Reviewed"))
     })
   })
 

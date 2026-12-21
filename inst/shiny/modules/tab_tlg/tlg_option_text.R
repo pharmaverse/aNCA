@@ -8,6 +8,12 @@ tlg_option_text_ui <- function(id, opt_def, data) {
 
   label <- if (is.null(opt_def$label)) sub(".*-(.*)", "\\1", id) else opt_def$label
 
+  # A single-line input strips newlines on restore and can join a $VAR
+  # token to the first word of the next line.
+  if (isTRUE(opt_def$multiline)) {
+    return(textAreaInput(ns("text"), label = label, value = opt_def$default, rows = 2))
+  }
+
   textInput(
     ns("text"),
     label = label,

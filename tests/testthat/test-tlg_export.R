@@ -488,6 +488,84 @@ describe("write_tlg_exports: combined HTML output", {
 })
 
 describe("write_tlg_exports: table and listing PDF output", {
+  it("retains reason markers and footnotes in CSV, XLSX and PDF listings", {
+    skip_if_not_installed("readxl")
+    df <- data.frame(
+      USUBJID = c("S1", "S2"), TRT01A = "A", PPCAT = "Drug", PPSPEC = "SERUM",
+      PARAM = "Cmax", AVAL = c(5, NA), PPSUMXF = "Y", PPSUMRSN = c("Reason A", "")
+    )
+    listing <- l_pkpl01(df, footnote = "Reviewed\nPK")[[1]]
+    notes <- c(
+      "Reviewed", "PK",
+      '** Record excluded from summary tables and plots (PPSUMXF = "Y", PPSUMRSN = "Reason A").',
+      '* Record excluded from summary tables and plots (PPSUMXF = "Y").'
+    )
+    expect_equal(formatters::main_footer(listing), notes)
+    d <- withr::local_tempdir()
+    captured <- NULL
+    m <- with_mocked_bindings(
+      write_tlg_exports(list(l_pkpl01 = entry("listing", list(Footnotes = listing))),
+                        d, table_formats = c("csv", "xlsx", "pdf")),
+      export_as_pdf = function(x, ...) {
+        captured <<- x
+        list(npages = 1, exceeds_width = FALSE, exceeds_height = FALSE)
+      },
+      .package = "formatters"
+    )
+    expect_true(all(m$status == "ok"))
+    csv <- read.csv(file.path(d, "Listings/csv/pkpl01/Footnotes.csv"))
+    expect_equal(csv$Cmax, c("5**", "NA*"))
+    csv_notes <- read.csv(file.path(d, "Listings/csv/pkpl01/footnotes_1.csv"))
+    expect_equal(csv_notes$Footnote, notes)
+    expect_equal(csv_notes$Output, rep("Footnotes.csv", length(notes)))
+    workbook <- file.path(d, "Listings/xlsx/pkpl01.xlsx")
+    expect_equal(readxl::excel_sheets(workbook), c("Footnotes", "Footnotes_1"))
+    expect_equal(readxl::read_xlsx(workbook, sheet = "Footnotes")$Cmax, csv$Cmax)
+    expect_equal(readxl::read_xlsx(workbook, sheet = "Footnotes_1")$Footnote, notes)
+    expect_equal(formatters::main_footer(captured[[1]]), notes)
+    expect_equal(formatters::num_rep_cols(captured[[1]]), 2L)
+  })
+
+  it("paginates full listing pages and oversized reason legends without overflow", {
+    skip_if_not_installed("rlistings")
+    df <- data.frame(
+      USUBJID = sprintf("S%03d", 1:80), TRT01A = "A", PPCAT = "Drug", PPSPEC = "SERUM",
+      PARAM = "Cmax", AVAL = 1:80, PPSUMXF = "Y", PPSUMRSN = "Timing"
+    )
+    for (n in c(1L, 34L)) {
+      df$PPSUMRSN <- rep(paste("Reason", seq_len(n)), length.out = nrow(df))
+      listing <- l_pkpl01(df)[[1]]
+      frame <- .prepare_export_frame(listing)
+      sections <- .tlg_pdf_sections(formatters::basic_matrix_form(frame), frame)
+      if (n == 1L) {
+        expect_equal(formatters::main_footer(sections[[1]]), formatters::main_footer(listing))
+      } else {
+        expect_length(sections, 2L)
+        expect_equal(
+          formatters::mf_strings(sections[[2]])[-1, 1],
+          formatters::wrap_txt(formatters::main_footer(listing), width = 120L)
+        )
+      }
+      m <- write_tlg_exports(list(l_pkpl01 = entry("listing", list(listing))),
+                             withr::local_tempdir(), table_formats = "pdf")
+      expect_equal(m$status, "ok")
+      expect_match(m$note, "^[2-9] pages$")
+    }
+  })
+
+  it("fits a long treatment key alongside long parameter names", {
+    skip_if_not_installed("rlistings")
+    df <- data.frame(
+      USUBJID = "S1", TRT01A = strrep("Treatment group ", 7), PPCAT = "Drug", PPSPEC = "SERUM",
+      PARAM = c("AUC to Last Nonzero Conc Norm by Dose", "Cmax"), AVAL = c(10, 5),
+      PPSUMXF = "Y", PPSUMRSN = "Timing"
+    )
+    m <- write_tlg_exports(list(l_pkpl01 = entry("listing", l_pkpl01(df))),
+                           withr::local_tempdir(), table_formats = "pdf")
+    expect_equal(m$status, "ok")
+    expect_equal(m$note, "1 page")
+  })
+
   it("keeps each table's labels and split key while paginating long content", {
     d <- withr::local_tempdir()
     frame <- data.frame(Subject = sprintf("S%03d", seq_len(8)))
@@ -546,7 +624,9 @@ describe("write_tlg_exports: table and listing PDF output", {
     expect_equal(formatters::main_title(captured[[1]]), "Edited listing title")
     expect_equal(formatters::subtitles(captured[[1]]), c("DrugA", "Edited listing subtitle"))
     expect_equal(formatters::main_footer(captured[[1]]), "Edited listing footnote")
-    csv <- read.csv(file.path(d, m$file[endsWith(m$file, ".csv")]))
+    csv <- read.csv(file.path(d, "Listings/csv/pkcl01/DrugA.csv"))
+    notes <- read.csv(file.path(d, "Listings/csv/pkcl01/footnotes.csv"))
+    expect_equal(notes$Footnote, "Edited listing footnote")
     expect_equal(csv, raw[c("Subject", "Value")])
   })
 
