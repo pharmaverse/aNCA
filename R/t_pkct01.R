@@ -12,7 +12,7 @@
 #'   arm, visit reference, and nominal timepoint.  Add or remove columns to change
 #'   how the rows are grouped.  Any variable that is also a `list_vars`
 #'   (table-split) column is dropped from the rows, since it is constant within
-#'   each split.
+#'   each split. Distinct analytes, specimens and units remain separate.
 #' @param value_var Column containing the numeric analysis value. Default:
 #'   `"AVAL"`.
 #' @param blq_var Column containing the character analysis value used to detect
@@ -163,6 +163,7 @@ t_pkct01 <- function( # nolint: cyclocomp_linter
   }
 
   make_table <- function(df) {
+    row_vars <- c(row_vars, .tlg_measurement_keys(df, c(row_vars, col_group_var), value_var))
     if (length(row_vars) == 0) {
       # No row-grouping variables: a single summary row over all rows.
       cell_stats <- if (is.null(col_group_var)) {

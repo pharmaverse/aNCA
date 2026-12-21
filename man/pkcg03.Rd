@@ -64,7 +64,8 @@ pkcg03(
 
 \item{footnote}{A character string of a manual footnote for the plot.}
 
-\item{plotgroup_vars}{A character vector of the variables to group data.}
+\item{plotgroup_vars}{Columns for separate panels. Distinct analytes, specimens
+and axis units remain separate even when this selection is empty.}
 
 \item{plotgroup_names}{A character vector of the grouping variable names.}
 

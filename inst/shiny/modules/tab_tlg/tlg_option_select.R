@@ -143,27 +143,29 @@ tlg_option_select_server <- function(id, opt_def, data, reset_trigger,
     selected <- function(candidate, warn = FALSE) {
       .tlg_select_value(candidate, config(), opt_def$multiple, id, warn)
     }
+    # The restored dataset can arrive after the settings. Keep the original
+    # request until it matches, even if the old picker echoes an empty subset.
+    pending <- reactiveVal(NULL)
     observeEvent(input$select, {
-      if (!"select" %in% names(input)) return()
-      value(selected(input$select))
+      req("select" %in% names(input), config())
+      choice <- selected(input$select)
+      if (!is.null(pending()) && identical(choice, value())) return()
+      pending(NULL)
+      value(choice)
     }, ignoreNULL = FALSE)
     observeEvent(value_override(), {
-      restored <- value_override()
-      if (is.null(config()) && is.null(restored)) {
-        value(NULL)
-      } else {
-        value(selected(if (is.null(restored)) config()$selected else restored,
-                       warn = !is.null(restored)))
-        updatePickerInput(session, "select", selected = value())
-      }
-    }, ignoreNULL = FALSE, priority = if (is.null(opt_def$choices_from)) 100 else 90)
-    observeEvent(config()$choices, {
+      pending(value_override())
+      value(NULL)
+    }, ignoreNULL = FALSE, priority = 100)
+    observeEvent(list(config(), value_override()), {
+      state <- .tlg_select_state(pending(), value(), config(), opt_def$multiple, id)
+      pending(state$pending)
+      value(state$value)
       req(config())
-      value(selected(if (is.null(value())) config()$selected else value(),
-                     warn = !is.null(value())))
       updatePickerInput(session, "select", choices = config()$choices, selected = value())
-    })
+    }, priority = if (is.null(opt_def$choices_from)) 90 else 80)
     observeEvent(reset_trigger(), {
+      pending(NULL)
       value(if (is.null(config())) NULL else selected(config()$selected))
       updatePickerInput(session, "select", selected = value())
     }, ignoreInit = TRUE)
@@ -173,6 +175,19 @@ tlg_option_select_server <- function(id, opt_def, data, reset_trigger,
       if (is.null(value())) selected(config()$selected) else value()
     })
   })
+}
+
+# Resolve a restore before falling back to the current selection or catalog
+# default. Only NULL means absent, since character(0) is an intentional clear.
+.tlg_select_state <- function(pending, current, config, multiple, id) {
+  candidate <- if (is.null(pending)) current else pending
+  if (is.null(config)) return(list(pending = pending, value = candidate))
+
+  warn <- !is.null(candidate)
+  if (is.null(candidate)) candidate <- config$selected
+  choice <- .tlg_select_value(candidate, config, multiple, id, warn)
+  if (!length(setdiff(candidate, c("", choice)))) pending <- NULL
+  list(pending = pending, value = choice)
 }
 
 #' Keep valid selections without confusing an explicit clear with an absent input.

@@ -37,7 +37,8 @@ g_pkcg01_sbs <- function(data, ...) {
 #' @param yvar            A character string of the variable name for the y-axis.
 #' @param xvar_unit       A character string of the unit for the x-axis variable.
 #' @param yvar_unit       A character string of the unit for the y-axis variable.
-#' @param color_var       A character string of the variable name for the color.
+#' @param color_var       Optional color variable. Each subject and color combination
+#'   is drawn as a separate line.
 #' @param color_var_label A character string of the color label.
 #' @param xbreaks_var     A character string of the x-axis breaks.
 #' @param xbreaks_mindist A numeric value for `xbreak_mindist`.
@@ -50,7 +51,8 @@ g_pkcg01_sbs <- function(data, ...) {
 #' @param title           Character for plot title.
 #' @param subtitle        Character for plot subtitle.
 #' @param footnote        A character string of a manual footnote for the plot.
-#' @param plotgroup_vars  A character vector of the variables to group data.
+#' @param plotgroup_vars Columns for separate panels. Distinct analytes, specimens
+#'   and axis units remain separate even when this selection is empty.
 #' @param plotgroup_names A character vector of the grouping variable names.
 #' @param scale           Scale for the Y axis, either "LIN" or "LOG".
 #' @param studyid         A character string specifying the study ID variable.
@@ -118,6 +120,7 @@ pkcg01 <- function(
   }
 
   # save col labels, as further adnca tranformations cause them to be lost #
+  plotgroup_vars <- .pkcg_groups(adnca, plotgroup_vars, xvar_unit, yvar_unit)
   adnca_grouped <- adnca %>%
     mutate(across(all_of(plotgroup_vars), as.character)) %>%
     dplyr::mutate(id_plot = .tlg_group_ids(!!!syms(plotgroup_vars))) %>%
@@ -136,15 +139,12 @@ pkcg01 <- function(
     data = plot_data,
     mapping = aes(
       x = .data[[xvar]],
-      y = .data[[yvar]]
+      y = .data[[yvar]],
+      group = .data[["USUBJID"]]
     )
   ) +
     ggplot2::geom_line(linewidth = 0.4) +
     .pkcg_points(adnca_grouped) +
-    labs(
-      x = paste0(parse_annotation(plot_data, xlab), collapse = ","),
-      y = paste0(parse_annotation(plot_data, ylab), collapse = ",")
-    ) +
     ggplot2::theme_bw()
 
   # Provide limits and additional potential future aesthetic customizations
@@ -159,7 +159,7 @@ pkcg01 <- function(
   # Add color when specified
   if (!is.null(color_var)) {
     plot <- plot +
-      aes(color = !!sym(color_var)) +
+      .pkcg_color_mapping(color_var) +
       theme(legend.position = "none")
 
     # Add color legend only when necessary
@@ -228,6 +228,8 @@ pkcg01 <- function(
   # Replace the default x scale with custom breaks. This comes after the side-by-side
   # faceting so the breaks are filtered against the panel that actually gets drawn, which
   # means the template data has to be refreshed first: that branch adds a `view` column
+  # The log floor can strip the analysis label used by per-panel annotations.
+  attr(adnca_grouped[[yvar]], "label") <- attr(plot_data[[yvar]], "label")
   plot_data <- adnca_grouped %>% dplyr::filter(id_plot == id_plot[1])
   plot$data <- plot_data
   plot <- add_filtered_x_scale(plot, plot_data[[xbreaks_var]], xbreaks_mindist)
@@ -242,6 +244,10 @@ pkcg01 <- function(
     title_text <- paste0(title, "<br>", "<sup>", subtitle, "</sup>")
 
     plot$data <- plot_data
+    plot <- plot + labs(
+      x = paste0(parse_annotation(plot_data, xlab), collapse = ","),
+      y = paste0(parse_annotation(plot_data, ylab), collapse = ",")
+    )
 
     footnote <- {
       if (is.null(footnote)) {
@@ -295,6 +301,30 @@ pkcg01 <- function(
   # files 1..n instead of using the group (#1344).
   plots %>%
     setNames(unique(adnca_grouped[["id_plot"]]))
+}
+
+# Explicit line groups override ggplot's default grouping by discrete color.
+# Keep missing colors as their own level within each subject.
+.pkcg_color_mapping <- function(color_var) {
+  aes(
+    color = !!sym(color_var),
+    group = interaction(.data[["USUBJID"]], addNA(.data[[color_var]]), drop = TRUE)
+  )
+}
+
+# Supplement optional panel splits before filtering timepoints or computing statistics.
+# Use the configured axis unit columns, including for non-default x/y variables.
+.pkcg_groups <- function(data, panels, x_unit, y_unit) {
+  keys <- intersect(c("PARAM", "PARAMCD", "PCSPEC", x_unit, y_unit), names(data))
+  for (key in keys) {
+    if (n_distinct(data[[key]]) > 1L) {
+      if (anyNA(data[[key]])) {
+        stop("Cannot separate concentration profiles with missing values in ", key, ".")
+      }
+      panels <- union(panels, key)
+    }
+  }
+  panels
 }
 
 #' Reserve separate space for axes, footnotes and the color legend.
@@ -470,7 +500,8 @@ g_pkcg02_sbs <- function(data, ...) {
 #' @param yvar            A character string of the variable name for the y-axis.
 #' @param xvar_unit       A character string of the unit for the x-axis variable.
 #' @param yvar_unit       A character string of the unit for the y-axis variable.
-#' @param color_var       A character string of the variable name for the color.
+#' @param color_var       Optional color variable. Each subject and color combination
+#'   is drawn as a separate line.
 #' @param color_var_label A character string of the color label.
 #' @param xbreaks_var     A character string of the x-axis breaks.
 #' @param xbreaks_mindist A numeric value for `xbreak_mindist`.
@@ -483,7 +514,8 @@ g_pkcg02_sbs <- function(data, ...) {
 #' @param title           Character for plot title.
 #' @param subtitle        Character for plot subtitle.
 #' @param footnote        A character string of a manual footnote for the plot.
-#' @param plotgroup_vars  A character vector of the variables to group data.
+#' @param plotgroup_vars Columns for separate panels. Distinct analytes, specimens
+#'   and axis units remain separate even when this selection is empty.
 #' @param plotgroup_names A character vector of the grouping variable names.
 #' @param scale           Scale for the Y axis, either "LIN" or "LOG".
 #' @param studyid         A character string specifying the study ID variable.
@@ -495,16 +527,18 @@ g_pkcg02_sbs <- function(data, ...) {
 #' @importFrom stats setNames
 
 #' @examples
-#' # Make an example small dataset
-#' adnca <- adnca_example
-#' adnca <- adnca[adnca$USUBJID %in% unique(adnca$USUBJID)[c(1, 2)],]
+#' # Select one dose profile for two subjects in the same cohort.
+#' adnca <- subset(
+#'   adnca_example,
+#'   USUBJID %in% c("S1-01", "S1-03") & PCSPEC == "SERUM" &
+#'     PARAM == "DrugA" & ATPTREF == "DOSE 1"
+#' )
 #' attr(adnca[["AFRLT"]], "label") <- "Actual time from first dose"
 #' attr(adnca[["AVAL"]], "label") <- "Analysis value"
 #'
-#' # Run the function
 #' plots <- pkcg02(adnca)
 #' plots_log <- pkcg02(adnca, scale = "LOG")
-#' plotly::plotly_build(plots[[1]]) # View the first plot
+#' # In an interactive session, display the first plot with plots[[1]].
 #'
 #' @export
 #' @author Kezia Kobana
@@ -552,6 +586,7 @@ pkcg02 <- function(
   }
 
   # save col labels, as further adnca tranformations cause them to be lost #
+  plotgroup_vars <- .pkcg_groups(adnca, plotgroup_vars, xvar_unit, yvar_unit)
   adnca_grouped <- adnca %>%
     mutate(across(all_of(plotgroup_vars), as.character)) %>%
     dplyr::mutate(id_plot = .tlg_group_ids(!!!syms(plotgroup_vars)))
@@ -576,10 +611,6 @@ pkcg02 <- function(
   ) +
     ggplot2::geom_line(linewidth = 0.4) +
     .pkcg_points(adnca_grouped) +
-    ggplot2::labs(
-      x = paste0(parse_annotation(plot_data, xlab), collapse = ","),
-      y = paste0(parse_annotation(plot_data, ylab), collapse = ",")
-    ) +
     ggplot2::theme_bw()
 
   # Provide limits and additional potential future aesthetic customizations
@@ -595,7 +626,7 @@ pkcg02 <- function(
   # Add color when specified
   if (!is.null(color_var)) {
     plot <- plot +
-      ggplot2::aes(color = !!sym(color_var)) +
+      .pkcg_color_mapping(color_var) +
       ggplot2::theme(legend.position = "none")
 
     # Make sure the variable is interpreted as a factor
@@ -660,6 +691,8 @@ pkcg02 <- function(
   # Replace the default x scale with custom breaks. This comes after the side-by-side
   # faceting so the breaks are filtered against the panel that actually gets drawn, which
   # means the template data has to be refreshed first: that branch adds a `view` column
+  # The log floor can strip the analysis label used by per-panel annotations.
+  attr(adnca_grouped[[yvar]], "label") <- attr(plot_data[[yvar]], "label")
   plot_data <- adnca_grouped %>% dplyr::filter(id_plot == id_plot[1])
   plot$data <- plot_data
   plot <- add_filtered_x_scale(plot, plot_data[[xbreaks_var]], xbreaks_mindist)
@@ -674,6 +707,10 @@ pkcg02 <- function(
     title_text <- paste0(title, "<br>", "<sup>", subtitle, "</sup>")
 
     plot$data <- plot_data
+    plot <- plot + labs(
+      x = paste0(parse_annotation(plot_data, xlab), collapse = ","),
+      y = paste0(parse_annotation(plot_data, ylab), collapse = ",")
+    )
 
     footnote <- {
       if (is.null(footnote)) {
@@ -802,7 +839,8 @@ p_pkcg03_sbs_dose <- function(data, ...) {
 #' @param title           A character string for plot title.
 #' @param subtitle        A character string for plot subtitle.
 #' @param footnote        A character string of a manual footnote for the plot.
-#' @param plotgroup_vars  A character vector of the variables to group data.
+#' @param plotgroup_vars Columns for separate panels. Distinct analytes, specimens
+#'   and axis units remain separate even when this selection is empty.
 #' @param plotgroup_names A character vector of the grouping variable names.
 #' @param studyid         A character string specifying the study ID variable.
 #' @param scale           A character string:"LIN", "LOG", or "SBS", defining the y-axis scale.
@@ -899,6 +937,7 @@ pkcg03 <- function(
   whiskers_value <- resolve_whiskers(summary_settings$whiskers_value,
                                      whiskers_lwr_upr, mid_value)
 
+  plotgroup_vars <- .pkcg_groups(adnca, plotgroup_vars, xvar_unit, yvar_unit)
   adnca_grouped <- adnca %>%
     mutate(across(all_of(plotgroup_vars), as.character)) %>%
     dplyr::mutate(id_plot = .tlg_group_ids(!!!syms(plotgroup_vars)))

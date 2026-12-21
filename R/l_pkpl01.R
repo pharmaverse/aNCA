@@ -8,7 +8,8 @@
 #' @param listgroup_vars Character vector of columns used to split the output
 #'   into separate listings. Default: `c("PPCAT", "PPSPEC")`.
 #' @param grouping_vars Character vector of key/header columns within each
-#'   listing (shown as indented row keys). Default: `c("TRT01A", "USUBJID")`.
+#'   listing. Subject ID is always retained, along with any varying analytes
+#'   and specimens that are not separate pages. Default: `c("TRT01A", "USUBJID")`.
 #' @param param_var Column whose unique values become display columns after
 #'   pivoting wide. Default: `"PARAM"`.
 #' @param value_var Column containing the numeric analysis value. Default: `"AVAL"`.
@@ -54,6 +55,7 @@ l_pkpl01 <- function(
     )
   }
 
+  grouping_vars <- union(grouping_vars, "USUBJID")
   required_cols <- c(grouping_vars, param_var, value_var)
   missing_cols  <- setdiff(required_cols, names(data))
   if (length(missing_cols) > 0) {
@@ -69,15 +71,14 @@ l_pkpl01 <- function(
   data <- apply_labels(data, type = "ADPP")
 
   if (is.null(subtitle)) {
-    subtitle <- paste(
-      paste0("!", listgroup_vars),
-      paste0("$", listgroup_vars),
-      sep  = ": ",
-      collapse = "\n"
-    )
+    subtitle <- .split_subtitle(data, intersect(listgroup_vars, names(data)))
   }
 
   .make_wide_listing <- function(df) {
+    # When page splits are cleared, keep distinct profiles in the pivot keys.
+    profiles <- intersect(c("PPCAT", "PPSPEC"), names(df))
+    varying <- vapply(df[profiles], n_distinct, integer(1)) > 1L
+    grouping_vars <- union(grouping_vars, profiles[varying])
     col_labels <- .pkpl_column_labels(df, param_var, unit_var)
 
     wide <- df %>%
@@ -134,7 +135,11 @@ l_pkpl01 <- function(
   if (!unit_var %in% names(df)) return(params)
   vapply(params, function(p) {
     units <- unique(df[[unit_var]][df[[param_var]] == p])
-    unit <- units[!is.na(units)][1]
+    units <- units[!is.na(units) & nzchar(units)]
+    if (length(units) > 1L) {
+      stop("Incompatible units for ", p, ". Split the listing by ", unit_var, ".")
+    }
+    unit <- units[1]
     if (!is.na(unit) && nchar(unit) > 0) paste0(p, " (", unit, ")") else p
   }, character(1))
 }

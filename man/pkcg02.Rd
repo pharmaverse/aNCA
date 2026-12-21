@@ -43,7 +43,8 @@ pkcg02(
 
 \item{yvar_unit}{A character string of the unit for the y-axis variable.}
 
-\item{color_var}{A character string of the variable name for the color.}
+\item{color_var}{Optional color variable. Each subject and color combination
+is drawn as a separate line.}
 
 \item{color_var_label}{A character string of the color label.}
 
@@ -69,7 +70,8 @@ pkcg02(
 
 \item{footnote}{A character string of a manual footnote for the plot.}
 
-\item{plotgroup_vars}{A character vector of the variables to group data.}
+\item{plotgroup_vars}{Columns for separate panels. Distinct analytes, specimens
+and axis units remain separate even when this selection is empty.}
 
 \item{plotgroup_names}{A character vector of the grouping variable names.}
 
@@ -91,16 +93,18 @@ retain circular points. A footnote explains the crosses in plots containing
 flagged records, including interactive plots and static exports.
 }
 \examples{
-# Make an example small dataset
-adnca <- adnca_example
-adnca <- adnca[adnca$USUBJID \%in\% unique(adnca$USUBJID)[c(1, 2)],]
+# Select one dose profile for two subjects in the same cohort.
+adnca <- subset(
+  adnca_example,
+  USUBJID \%in\% c("S1-01", "S1-03") & PCSPEC == "SERUM" &
+    PARAM == "DrugA" & ATPTREF == "DOSE 1"
+)
 attr(adnca[["AFRLT"]], "label") <- "Actual time from first dose"
 attr(adnca[["AVAL"]], "label") <- "Analysis value"
 
-# Run the function
 plots <- pkcg02(adnca)
 plots_log <- pkcg02(adnca, scale = "LOG")
-plotly::plotly_build(plots[[1]]) # View the first plot
+# In an interactive session, display the first plot with plots[[1]].
 
 }
 \author{

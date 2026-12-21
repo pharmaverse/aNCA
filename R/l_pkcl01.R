@@ -7,6 +7,7 @@
 #' @param data A data frame containing the PK concentration data.
 #' @param listgroup_vars A character vector specifying the variables to separate lists.
 #' @param grouping_vars A character vector specifying the grouping variables within each list.
+#'   Subject ID is retained as a key unless already displayed.
 #' @param displaying_vars A character vector specifying the variables to display in the listing.
 #' @param formatting_vars_table A data frame with the formatting of each variable. See details.
 #' @param title A character string to parse specifying the main title for the entire listing.
@@ -92,6 +93,9 @@ l_pkcl01 <- function(
       "Install it with install.packages('rlistings')"
     )
   }
+
+  # Every individual observation must remain attributable in print and export.
+  if (!"USUBJID" %in% displaying_vars) grouping_vars <- union(grouping_vars, "USUBJID")
 
   # If there are columns defined in the function that are not in the data, throw an error
   missing_cols <- setdiff(c(grouping_vars, displaying_vars), colnames(data))

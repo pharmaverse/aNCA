@@ -58,6 +58,7 @@ Each data frame has columns: \code{strat_var}, \code{param_var}, \code{n_ref}, \
 \description{
 Computes geometric mean ratios (GMR) with 90\% confidence intervals for
 selected PK parameters, comparing each treatment arm to a reference arm.
+Split incompatible measurements of a parameter into separate tables before comparison.
 }
 \details{
 The confidence interval is computed on the log scale using a two-sample

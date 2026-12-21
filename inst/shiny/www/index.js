@@ -9,22 +9,27 @@ $(document).ready(() => {
 });
 
 /**
- * Disables button for a given period of time. If function is re-called
- * If the function is re-called during the timeout period, it will
- * be extended appropriately.
- * 
+ * Keep the button disabled until all overlapping updates have settled.
+ * A shorter parameter update must not end the settings wait early.
+ *
  * @param {String} selector    Selector for the button to disable.
  * @param {Number} debounce    Time in milliseconds that the button should be disabled for.
  * @param {String} placeholder HTML string to show when button is disabled.
  * @param {String} ready       HTML string to show when button is ready.
  */
-let disable_button_timeouts = {};
+const disable_button_timeouts = {};
 const buttonTimeout = function(selector, debounce, placeholder, ready) {
+  const until = performance.now() + debounce;
+  const pending = disable_button_timeouts[selector];
+  if (pending && pending.until >= until) return;
+
   $(selector).html(placeholder).prop("disabled", true);
-  clearTimeout(disable_button_timeouts[selector]);
-  disable_button_timeouts[selector] = setTimeout(() => {
+  if (pending) clearTimeout(pending.timer);
+  const timer = setTimeout(() => {
+    delete disable_button_timeouts[selector];
     $(selector).html(ready).prop("disabled", false);
-  }, debounce)
+  }, debounce);
+  disable_button_timeouts[selector] = { timer, until };
 };
 
 /**

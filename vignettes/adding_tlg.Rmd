@@ -185,8 +185,18 @@ and legacy metadata. `tlg_labels` stores raw text option values, including
 annotation tokens and line breaks. `tlg_options` stores applied select, numeric
 and table option values under their option IDs. Table edits are saved only after
 Confirm. An explicit empty selection or table remains empty; an absent option
-uses the current catalog default. Explicit empty grouping selections are passed to the rendering function, while
-unset single selectors use its default behavior.
+uses the current catalog default. Rendering functions receive explicit empty
+grouping selections. Unset single selectors use the function default.
+
+Clearing a panel split can put several subjects on the same concentration plot.
+Individual plots draw a separate line for each subject and selected color
+level, including in static exports. Concentration plots separate analytes,
+specimens and differing axis units before calculating means. Summary tables
+retain the measurement keys needed to separate analytes, specimens, parameters
+and units within each page and comparison column. Individual concentration
+and parameter listings retain subject IDs. Parameter listings identify varying analytes and
+specimens when pages are combined. Split the listing by the unit column if a
+parameter has more than one unit.
 
 Standalone settings and ZIP settings use the same TLG snapshot. After submission,
 they save the submitted selection and current sidebar options used to generate
@@ -194,5 +204,7 @@ exported outputs. Draft order changes take effect on the next Submit. Restoring
 settings clears the prior submission: submit the restored order to display and
 export its outputs. Repeated uploads replace the previous snapshot, and Reset to
 defaults restores the current catalog values. Values for unavailable ADPP outputs
-remain pending until NCA data is available. Removed catalog entries and invalid
-options are reported and skipped; new catalog options use their defaults.
+remain pending until NCA data is available. Restoring a completed run saved
+on the NCA tab reruns it once the data and settings are ready. Other uploads
+require running NCA to populate PK parameter outputs. The app reports and
+skips removed catalog entries and invalid options. New options use their defaults.

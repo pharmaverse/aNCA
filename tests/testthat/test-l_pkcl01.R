@@ -430,3 +430,16 @@ describe("l_pkcl01: explicit empty split selection", {
     expect_equal(as.numeric(result[[1]]$AVAL[2:3]), as.numeric(adnca$AVAL[2:3]))
   })
 })
+
+describe("Individual concentration listing identity", {
+  it("keeps both subject IDs visible when grouping is cleared or reduced", {
+    skip_if_not_installed("rlistings")
+    two <- transform(adnca[1:2, ], NFRLT = 1, AVAL = c(5, 12))
+    for (groups in list(character(), "TRT01A")) {
+      page <- l_pkcl01(two, grouping_vars = groups, displaying_vars = "AVAL")[[1]]
+      expect_true("USUBJID" %in% rlistings::listing_dispcols(page))
+      expect_equal(as.character(page$USUBJID), c("1", "2"))
+      expect_equal(as.numeric(page$AVAL), c(5, 12))
+    }
+  })
+})

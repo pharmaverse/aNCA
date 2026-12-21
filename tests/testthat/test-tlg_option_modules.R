@@ -470,7 +470,7 @@ describe("tlg_option_select_server", {
   it("preserves an explicit empty multi-select", {
     # A `multiple` pickerInput with nothing selected reports input$select = NULL.
     # If the server passed that NULL through, tlg_module_server's is-null guard
-    # would return NULL and blank the whole table.  It must return "" instead.
+    # would return NULL and blank the whole table. Keep an empty character vector.
     opt_def       <- list(
       label    = "Stats",
       choices  = c("n", "Mean"),

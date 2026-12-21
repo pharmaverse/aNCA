@@ -39,8 +39,9 @@ adding it only helps when your ADPP actually contains visit information.}
 
 \item{strat_var}{One or more columns whose combination defines the table rows
 (stratification). Default: \code{c("TRT01A", "PARAM")} -- statistics are
-separated by treatment arm and parameter.  Add e.g. \code{"PCSPEC"} to also split
-by specimen.  Any variable that is also a \code{list_vars} (table-split) column is
+separated by treatment arm and parameter. Distinct analytes, specimens,
+parameters and units remain separate even when grouping is cleared.
+Any variable that is also a \code{list_vars} (table-split) column is
 dropped from the rows, since it is constant within each split.}
 
 \item{value_var}{Column containing the numeric analysis value. Default: \code{"AVAL"}.}

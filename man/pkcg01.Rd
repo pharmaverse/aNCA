@@ -43,7 +43,8 @@ pkcg01(
 
 \item{yvar_unit}{A character string of the unit for the y-axis variable.}
 
-\item{color_var}{A character string of the variable name for the color.}
+\item{color_var}{Optional color variable. Each subject and color combination
+is drawn as a separate line.}
 
 \item{color_var_label}{A character string of the color label.}
 
@@ -69,7 +70,8 @@ pkcg01(
 
 \item{footnote}{A character string of a manual footnote for the plot.}
 
-\item{plotgroup_vars}{A character vector of the variables to group data.}
+\item{plotgroup_vars}{Columns for separate panels. Distinct analytes, specimens
+and axis units remain separate even when this selection is empty.}
 
 \item{plotgroup_names}{A character vector of the grouping variable names.}
 

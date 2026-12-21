@@ -266,3 +266,60 @@ describe("Listing displayed-column defaults", {
     }
   })
 })
+
+describe("TLG filters across data replacement", {
+  old <- data.frame(USUBJID = "S1", PPCAT = "Drug", PPSPEC = "SERUM",
+                    PARAM = "Cmax", AVAL = 5, TRT01A = "A")
+  replacement <- rbind(old, transform(old, PARAM = "AUC", AVAL = 20))
+
+  it("replays AUC after a stale picker and keeps subsequent user edits", {
+    adpp <- reactiveVal(old)
+    saved <- reactiveVal(NULL)
+    testServer(tlg_module_server, args = list(
+      data = adpp, type = "table", render_list = t_pkpt03_col,
+      options = .TLG_DEFINITIONS$t_pkpt03_col$options, option_settings = saved
+    ), {
+      session$flushReact()
+      saved(list(param_filter = "AUC", strat_var = "PARAM"))
+      session$flushReact()
+      session$setInputs(`param_filter-select` = NULL)
+      adpp(replacement)
+      session$flushReact()
+      module <- session$getReturned()
+      expect_identical(module$options()$param_filter, "AUC")
+      expect_equal(as.character(module$items()[[1]]$PARAM), "AUC")
+      expect_equal(as.numeric(module$items()[[1]]$Mean), 20)
+      session$setInputs(`param_filter-select` = "Cmax")
+      adpp(transform(replacement, AVAL = AVAL * 2))
+      session$flushReact()
+      expect_equal(as.numeric(module$items()[[1]]$Mean), 10)
+
+      # A legacy upload cannot inherit the last filter or a pending replay.
+      saved(list(param_filter = "Tmax"))
+      session$flushReact()
+      saved(list())
+      adpp(rbind(old, transform(old, PARAM = "Tmax", AVAL = 1)))
+      session$flushReact()
+      expect_identical(module$options()$param_filter, character())
+    })
+  })
+
+  it("restores a dependent filter when settings and replacement arrive together", {
+    adpp <- reactiveVal(old)
+    saved <- reactiveVal(NULL)
+    testServer(tlg_module_server, args = list(
+      data = adpp, type = "listing", render_list = l_pkpl01,
+      options = .TLG_DEFINITIONS$l_pkpl01$options, option_settings = saved
+    ), {
+      session$flushReact()
+      saved(list(param_var = "PARAMCD", param_filter = "AUCLST", grouping_vars = character()))
+      adpp(transform(replacement, PARAMCD = c("CMAX", "AUCLST")))
+      session$flushReact()
+      module <- session$getReturned()
+      expect_identical(module$options()$param_filter, "AUCLST")
+      expect_identical(module$options()$grouping_vars, character())
+      expect_equal(as.numeric(module$items()[[1]]$AUCLST), 20)
+      expect_false("CMAX" %in% names(module$items()[[1]]))
+    })
+  })
+})
