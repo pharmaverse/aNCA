@@ -112,7 +112,7 @@ describe("l_pkpl01", {
       attr(result, "main_footer"),
       c(
         "Existing footnote",
-        "* Summary and mean plots excluded (PPSUMXF = \"Y\")."
+        "* Record excluded from summary tables and plots (PPSUMXF = \"Y\")."
       )
     )
   })
@@ -129,9 +129,9 @@ describe("l_pkpl01", {
     expect_equal(as.character(result$Cmax[1]), "5*, **")
     expect_equal(as.character(result$AUClast[1]), "20***")
     expect_equal(attr(result, "main_footer"), c(
-      '* Summary and mean plots excluded: PPSUMRSN = "Reason A".',
-      '** Summary and mean plots excluded: PPSUMRSN = "Reason B".',
-      '*** Summary and mean plots excluded: PPSUMRSN = "Reason C".'
+      '* Record excluded from summary tables and plots (PPSUMXF = "Y", PPSUMRSN = "Reason A").',
+      '** Record excluded from summary tables and plots (PPSUMXF = "Y", PPSUMRSN = "Reason B").',
+      '*** Record excluded from summary tables and plots (PPSUMXF = "Y", PPSUMRSN = "Reason C").'
     ))
   })
 
@@ -148,9 +148,44 @@ describe("l_pkpl01", {
       expect_equal(sort(as.character(result[[i]]$Cmax)),
                    sort(as.character(reversed[[i]]$Cmax)))
       expect_equal(as.character(selected[[i]]$Cmax), as.character(result[[i]]$Cmax))
-      expect_equal(attr(selected[[i]], "main_footer"),
-                   '** Summary and mean plots excluded: PPSUMRSN = "Reason B".')
+      expect_equal(
+        attr(selected[[i]], "main_footer"),
+        '** Record excluded from summary tables and plots (PPSUMXF = "Y", PPSUMRSN = "Reason B").'
+      )
     }
+  })
+
+  it("keeps the full ADPP markers in metabolite-only listings", {
+    data <- transform(
+      pkpl_data[c(1, 3), ], PPCAT = c("Parent", "Metabolite"),
+      METABFL = c("", "Y"), PPSUMXF = "Y", PPSUMRSN = c("Alpha", "Beta")
+    )
+    full <- l_pkpl01(data)
+    metabolite <- l_pkpl01_mp(data)
+    expected <- full[[names(metabolite)[1]]]
+    expect_length(metabolite, 1)
+    expect_equal(as.vector(metabolite[[1]]$Cmax), "6**")
+    subset <- l_pkpl01_mp(data[2, ], marker_data = data)[[1]]
+    expect_identical(subset$Cmax, expected$Cmax)
+    expect_identical(metabolite[[1]]$Cmax, expected$Cmax)
+    expect_identical(attr(metabolite[[1]], "main_footer"), attr(expected, "main_footer"))
+  })
+
+  it("keeps available units even when the retained interval is missing", {
+    data <- transform(
+      pkpl_data[c(1, 1), ], AVAL = c(NA, 9), AVALU = c(NA, "ng/mL"),
+      PPSUMXF = c("Y", ""), ATPTREF = c("Dose 1", "Dose 2")
+    )
+    item <- l_pkpl01(data)[[1]]
+    expect_equal(as.vector(item$Cmax), "NA*")
+    expect_equal(attr(item$Cmax, "label"), "Cmax (ng/mL)")
+    expect_equal(attr(item$USUBJID, "label"), "Unique Subject Identifier")
+    expect_equal(
+      as.character(formatters::subtitles(item)),
+      "Parameter Category: DrugA Plasma\nSpecimen Material Type: SERUM"
+    )
+    both <- l_pkpl01(data, grouping_vars = c("TRT01A", "USUBJID", "ATPTREF"))[[1]]
+    expect_equal(as.vector(both$Cmax), c("NA*", "9"))
   })
 
   it("omits footnotes from discarded duplicate intervals and unflagged rows", {
@@ -168,8 +203,10 @@ describe("l_pkpl01", {
     data$PPSUMRSN[2] <- "Reason B"
     result <- l_pkpl01(rbind(data, duplicate))[[1]]
     expect_equal(as.character(result$AUClast)[1], "20**")
-    expect_equal(attr(result, "main_footer"),
-                 '** Summary and mean plots excluded: PPSUMRSN = "Reason B".')
+    expect_equal(
+      attr(result, "main_footer"),
+      '** Record excluded from summary tables and plots (PPSUMXF = "Y", PPSUMRSN = "Reason B").'
+    )
   })
 })
 

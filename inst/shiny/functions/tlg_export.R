@@ -32,14 +32,19 @@
 #' @returns A plain data frame ready for `save_dispatch()`.
 #' @noRd
 .prepare_export_frame <- function(df) {
-  footer <- attr(df, "main_footer", exact = TRUE)
   if (inherits(df, "listing_df") && requireNamespace("rlistings", quietly = TRUE)) {
+    labels <- list(
+      tlg_title = formatters::main_title(df),
+      tlg_subtitle = formatters::subtitles(df),
+      tlg_footnote = formatters::main_footer(df)
+    )
     disp <- tryCatch(rlistings::listing_dispcols(df), error = function(e) NULL)
     if (length(disp) > 0 && all(disp %in% names(df))) {
       df <- as.data.frame(df)[, disp, drop = FALSE]
     }
+    # Keep display metadata for PDF, even after dropping the listing class/working columns.
+    for (key in names(labels)) attr(df, key) <- labels[[key]]
   }
-  attr(df, "main_footer") <- footer
   .flatten_export_cols(df)
 }
 
@@ -318,7 +323,7 @@ write_tlg_exports <- function(entries,
   tryCatch({
     grDevices::pdf(file.path(target_dir, rel), width = 10, height = 6, onefile = TRUE)
     on.exit(grDevices::dev.off(), add = TRUE)
-    for (p in drawable) print(p)
+    for (p in drawable) print(p + do.call(ggplot2::labs, as.list(.tlg_plot_labels(p))))
   }, error = function(e) {
     status <<- "error"
     note   <<- conditionMessage(e)
@@ -350,7 +355,7 @@ write_tlg_exports <- function(entries,
   tryCatch({
     sections <- unlist(
       lapply(seq_along(plots), function(i) {
-        list(htmltools::tags$h2(leaf[i]), .tlg_as_widget(plots[[i]]))
+        list(htmltools::tags$h2(leaf[i]), .tlg_ggplotly(plots[[i]]))
       }),
       recursive = FALSE
     )
@@ -379,16 +384,6 @@ write_tlg_exports <- function(entries,
   } else {
     as.character(label)[1]
   }
-}
-
-#' Coerce one graph output to something `save_html()` can embed.
-#'
-#' The concentration plots are already plotly widgets, carrying the title, subtitle and
-#' footnote as layout annotations.  The `p_pkpg*` builders return plain ggplots, which have
-#' to be converted -- the same thing `save_ggplot_format()` does for its HTML branch.
-#' @noRd
-.tlg_as_widget <- function(x) {
-  if (inherits(x, "plotly")) x else plotly::ggplotly(x)
 }
 
 #' Write one TLG's tables or listings, in each requested format.
@@ -425,12 +420,9 @@ write_tlg_exports <- function(entries,
     )
   })
 
-  footnotes <- .tlg_export_footnotes(prepared[usable], paste0(leaf[usable], ".csv"))
-  if ("csv" %in% table_formats && nrow(footnotes) > 0) {
-    notes_name <- tail(.tlg_unique_within(c(leaf, "footnotes"), 60), 1)
-    rows <- c(rows, list(.tlg_write_one(
-      footnotes, file.path(target_dir, csv_dir, notes_name),
-      file.path(csv_dir, paste0(notes_name, ".csv")), g_id, entry, character(), "csv"
+  if ("csv" %in% table_formats) {
+    rows <- c(rows, list(.tlg_write_csv_notes(
+      prepared[usable], leaf[usable], target_dir, csv_dir, g_id, entry
     )))
   }
 
@@ -490,7 +482,7 @@ write_tlg_exports <- function(entries,
 
   names(frames) <- .tlg_sheet_names(keys, bases, stem)
   footnotes <- .tlg_export_footnotes(frames, names(frames))
-  if (nrow(footnotes) > 0) {
+  if (entry$type == "listing" && nrow(footnotes) > 0) {
     frames <- c(frames, list(Footnotes = footnotes))
     names(frames) <- .tlg_unique_within(names(frames), 31)
   }
@@ -542,10 +534,13 @@ write_tlg_exports <- function(entries,
       mpf <- formatters::basic_matrix_form(
         as.data.frame(frames[[i]]), ignore_rownames = TRUE
       )
-      formatters::main_title(mpf) <- title
-      if (nzchar(captions[i])) formatters::subtitles(mpf) <- captions[i]
-      footer <- attr(frames[[i]], "main_footer", exact = TRUE)
-      if (length(footer) > 0) formatters::main_footer(mpf) <- footer
+      item_title <- attr(frames[[i]], "tlg_title")
+      if (is.null(item_title)) item_title <- title
+      formatters::main_title(mpf) <- gsub("<br>", "\n", item_title, fixed = TRUE)
+      # parse_annotation() uses <br> for display; formatters expects separate text lines.
+      subtitle <- .tlg_pdf_lines(c(captions[i], attr(frames[[i]], "tlg_subtitle")))
+      formatters::subtitles(mpf) <- unique(subtitle)
+      formatters::main_footer(mpf) <- .tlg_pdf_lines(attr(frames[[i]], "tlg_footnote"))
       mpf
     })
     # Landscape: TLG summary tables are wide, and a portrait page splits them over roughly
@@ -567,6 +562,19 @@ write_tlg_exports <- function(entries,
   .tlg_manifest_row(g_id, entry, rel, status, note)
 }
 
+# Keep notes separate so CSV data files contain only the displayed rows.
+.tlg_write_csv_notes <- function(frames, leaf, target_dir, csv_dir, g_id, entry) {
+  if (entry$type != "listing") return(NULL)
+  notes <- .tlg_export_footnotes(frames, paste0(leaf, ".csv"))
+  if (!nrow(notes)) return(NULL)
+
+  name <- tail(.tlg_unique_within(c(leaf, "footnotes"), 60), 1)
+  .tlg_write_one(
+    notes, file.path(target_dir, csv_dir, name),
+    file.path(csv_dir, paste0(name, ".csv")), g_id, entry, character(), "csv"
+  )
+}
+
 #' Collect listing footnotes for flat-file exports without changing data rows.
 #' @param frames Prepared data frames.
 #' @param keys Export file or sheet identifiers for each split.
@@ -574,12 +582,18 @@ write_tlg_exports <- function(entries,
 #' @noRd
 .tlg_export_footnotes <- function(frames, keys) {
   rows <- lapply(seq_along(frames), function(i) {
-    notes <- as.character(attr(frames[[i]], "main_footer", exact = TRUE))
-    notes <- notes[!is.na(notes) & nzchar(notes)]
+    notes <- .tlg_pdf_lines(attr(frames[[i]], "tlg_footnote", exact = TRUE))
     data.frame(Output = rep(keys[i], length(notes)), Footnote = notes)
   })
   if (length(rows) == 0) return(data.frame(Output = character(), Footnote = character()))
   do.call(rbind, rows)
+}
+
+#' Turn TLG annotation line breaks into plain PDF label lines.
+#' @noRd
+.tlg_pdf_lines <- function(text) {
+  lines <- unlist(strsplit(gsub("<br>", "\n", text, fixed = TRUE), "\n", fixed = TRUE))
+  as.character(lines[!is.na(lines) & nzchar(lines)])
 }
 
 #' Section captions for the splits of a table PDF.

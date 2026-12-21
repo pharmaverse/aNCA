@@ -24,6 +24,7 @@
 #' @param subtitle Per-listing subtitle. Supports `$VAR` / `!VAR` annotation
 #'   syntax. Defaults to the unique values of `listgroup_vars`.
 #' @param footnote Footnote string.
+#' @inheritParams l_pkcl01
 #' @param param_filter Optional character vector of values from `param_var` to
 #'   display as columns. `NULL` or an empty vector (default) keeps all parameters.
 #'
@@ -51,7 +52,8 @@ l_pkpl01 <- function(
   title    = "Listing of Individual PK Parameters",
   subtitle = NULL,
   footnote = NULL,
-  param_filter = NULL
+  param_filter = NULL,
+  marker_data = data
 ) {
   if (!requireNamespace("rlistings", quietly = TRUE)) {
     stop(
@@ -68,7 +70,7 @@ l_pkpl01 <- function(
   }
 
   sum_dictionary <- .exclusion_details(
-    data, "PPSUMXF", .SUMMARY_EXCLUSION_MARKER, summary_only = TRUE
+    marker_data, "PPSUMXF", .SUMMARY_EXCLUSION_MARKER, summary_only = TRUE
   )$dictionary
 
   if (length(param_filter) > 0) {
@@ -88,11 +90,11 @@ l_pkpl01 <- function(
   }
 
   .make_wide_listing <- function(df) {
+    col_labels <- .pkpl_column_labels(df, param_var, unit_var)
     # Match the existing first-record policy before annotating, so a discarded
     # interval cannot contribute a footnote to a value that is not displayed.
     keys <- unique(c(intersect(listgroup_vars, names(df)), grouping_vars, param_var))
-    df <- df[!duplicated(df[keys]), , drop = FALSE]
-    col_labels <- .pkpl_column_labels(df, param_var, unit_var)
+    df <- distinct(df, !!!syms(keys), .keep_all = TRUE)
 
     df$.val_fmt <- round(as.numeric(df[[value_var]]), 3)
     df <- .mark_sum_excl_vals(
@@ -160,9 +162,10 @@ l_pkpl01 <- function(
 #' @describeIn l_pkpl01 Listing filtered to metabolite rows (pkpl01 M/P).
 #'   Uses the same METABFL -> PPCAT -> PARAM fallback as [t_pkpt03_MP_col()].
 #' @param ... Additional arguments forwarded to [l_pkpl01()].
+#' @inheritParams l_pkpl01
 #' @export
-l_pkpl01_mp <- function(data, ...) {
-  l_pkpl01(filter_metabolite_rows(data, "l_pkpl01_mp"), ...)
+l_pkpl01_mp <- function(data, ..., marker_data = data) {
+  l_pkpl01(filter_metabolite_rows(data, "l_pkpl01_mp"), marker_data = marker_data, ...)
 }
 
 #' Individual Treatment Comparison Listing (pkpl04)

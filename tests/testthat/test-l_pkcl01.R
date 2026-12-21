@@ -354,7 +354,7 @@ describe("l_pkcl01", {
       attr(listings$`A.Plasma.Oral`, "main_footer"),
       c(
         "Existing footnote",
-        "* Summary and mean plots excluded (PKSUMXF = \"Y\")."
+        "* Record excluded from summary tables and plots (PKSUMXF = \"Y\")."
       )
     )
     expect_equal(attr(listings$`B.Plasma.IV`, "main_footer"), "Existing footnote")
@@ -378,8 +378,8 @@ describe("l_pkcl01", {
       attr(listings$`A.Plasma.Oral`, "main_footer"),
       c(
         "Existing footnote",
-        "* Summary and mean plots excluded: PKSUM1RS = \"Reason A\".",
-        "** Summary and mean plots excluded: PKSUM1RS = \"Reason B\"."
+        '* Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "Reason A").',
+        '** Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "Reason B").'
       )
     )
     expect_true(grepl("\\*\\*", as.character(listings$`A.Plasma.Oral`$AVAL[1])))
@@ -469,7 +469,7 @@ describe("l_pkcl01", {
       attr(listings$`A.Plasma.Oral`, "main_footer"),
       c(
         "Existing footnote",
-        "* Summary and mean plots excluded (PKSUMXF = \"Y\").",
+        "* Record excluded from summary tables and plots (PKSUMXF = \"Y\").",
         "# NCA excluded record (NCAXFL = \"Y\")."
       )
     )
@@ -527,6 +527,22 @@ describe("l_pkcl02_uri", {
     expect_true(match("VOLUMEU", disp_cols) < match("AVAL", disp_cols))
   })
 
+  # Issue #1430: `title` used to be hardcoded in the forwarded call to l_pkcl01, so the
+  # sidebar could not expose it -- a user-supplied title was a duplicate-argument error.
+  it("defaults to the catalog urine listing title", {
+    result <- l_pkcl02_uri(uri_data)[[1]]
+    expect_equal(
+      formatters::main_title(result),
+      paste0("Listing of Urine PK Concentration and Volume ",
+             "by Treatment Group, Subject and Nominal Time, PK Population")
+    )
+  })
+
+  it("accepts a user-supplied title instead of erroring on a duplicate argument", {
+    result <- l_pkcl02_uri(uri_data, title = "My Urine Title")[[1]]
+    expect_equal(formatters::main_title(result), "My Urine Title")
+  })
+
   it("does not include VOLUME when column is absent from data", {
     data_no_vol <- uri_data[, setdiff(names(uri_data), c("VOLUME", "VOLUMEU"))]
     result <- l_pkcl02_uri(data_no_vol)[[1]]
@@ -555,6 +571,22 @@ describe("l_pkcl02_uri", {
       "# NCA excluded record (NCAXFL = \"Y\")." %in%
         attr(result, "main_footer")
     )
+  })
+
+  it("uses the full ADNCA marker assignments in the urine listing", {
+    data <- transform(
+      adnca[1:2, ], PCSPEC = c("SERUM", "urine"),
+      PKSUMXF = "Y", PKSUM1RS = c("Alpha", "Beta"),
+      NCAXFL = "Y", NCA1XRS = c("First", ""), NCA2XRS = c("", "Second")
+    )
+    full <- l_pkcl01(data)[["A.urine.Oral"]]
+    urine <- l_pkcl02_uri(data)[[1]]
+    expect_equal(as.vector(urine$AVAL), "20.12**##")
+    subset <- l_pkcl02_uri(data[2, ], marker_data = data)[[1]]
+    expect_identical(subset$AVAL, urine$AVAL)
+    expect_equal(as.vector(urine$AVAL), as.vector(full$AVAL))
+    expect_identical(attr(urine, "main_footer"), attr(full, "main_footer"))
+    expect_length(attr(urine, "main_footer"), 2)
   })
 
   it("passes through ... to l_pkcl01 (e.g. custom footnote)", {

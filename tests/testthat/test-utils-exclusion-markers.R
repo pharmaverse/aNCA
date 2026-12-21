@@ -7,10 +7,10 @@ describe("TLG exclusion reason dictionaries", {
     marked <- .mark_sum_excl_vals(data, "PKSUMXF", "AVAL")
     expect_equal(marked$AVAL, c("1**, ***", "2****", "NA*", "4***"))
     expect_equal(.add_sum_excl_footnote(NULL, data, "PKSUMXF"), c(
-      '** Summary and mean plots excluded: PKSUM1RS = "A".',
-      '*** Summary and mean plots excluded: PKSUM1RS = "B".',
-      '**** Summary and mean plots excluded: PKSUM1RS = "C".',
-      '* Summary and mean plots excluded (PKSUMXF = "Y").'
+      '** Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "A").',
+      '*** Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "B").',
+      '**** Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "C").',
+      '* Record excluded from summary tables and plots (PKSUMXF = "Y").'
     ))
     expect_equal(data$AVAL, c(1, 2, NA, 4))
   })
@@ -19,7 +19,7 @@ describe("TLG exclusion reason dictionaries", {
     data <- data.frame(AVAL = 2, PKSUMXF = "Y", exclude = "NCA only")
     expect_equal(.mark_sum_excl_vals(data, "PKSUMXF", "AVAL")$AVAL, "2*")
     expect_equal(.add_sum_excl_footnote(NULL, data, "PKSUMXF"),
-                 '* Summary and mean plots excluded (PKSUMXF = "Y").')
+                 '* Record excluded from summary tables and plots (PKSUMXF = "Y").')
     expect_equal(.mark_nca_excl_vals(data, "NCAXFL", "AVAL")$AVAL, "2#")
     expect_equal(.add_nca_excl_footnote(NULL, data, "NCAXFL"),
                  '# NCA excluded record: exclude = "NCA only".')
@@ -30,8 +30,10 @@ describe("TLG exclusion reason dictionaries", {
       PKSUMXF = c("Y", "Y", ""), PKSUM1RS = c("A", "B", "A")
     )
     dictionary <- .exclusion_details(data, "PKSUMXF", "*", TRUE)$dictionary
-    expect_equal(.add_sum_excl_footnote(NULL, data[-1, ], "PKSUMXF", dictionary),
-                 '** Summary and mean plots excluded: PKSUM1RS = "B".')
+    expect_equal(
+      .add_sum_excl_footnote(NULL, data[-1, ], "PKSUMXF", dictionary),
+      '** Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "B").'
+    )
     expect_null(.add_sum_excl_footnote(NULL, data[3, ], "PKSUMXF", dictionary))
   })
 

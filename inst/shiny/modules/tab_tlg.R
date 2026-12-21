@@ -75,9 +75,15 @@ tab_tlg_ui <- function(id) {
   )
 }
 
-tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
+#' @param pknca_data Reactive processed PKNCA data for grouping and pre-NCA concentrations.
+#' @param settings_override Reactive settings payload from upload or version restore.
+tab_tlg_server <- function(id, data, pknca_data = reactive(NULL),
+                           settings_override = reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
     log_trace("{session$ns(id)}: Attaching server.")
+
+    # Preserve the companion TLG settings when its editor is unavailable.
+    session$userData$tlg_order <- reactive(settings_override()$tlg_order)
 
     #' Load TLG orders definitions
     tlg_order <- reactiveVal({
@@ -102,9 +108,16 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
         dplyr::mutate(id = dplyr::row_number(), .before = dplyr::everything())
     })
 
-    # Based on the TLG list conditions for data() define the preselected rows in $Selection
-    observeEvent(list(tlg_order(), data()), {
-      req(data())
+    # CDISC is gated by req(res_nca()) until the first successful run. Keep
+    # the order and concentration outputs live while waiting for those results.
+    datasets <- reactive({
+      cdisc <- tryCatch(data(), shiny.silent.error = function(e) NULL)
+      cdisc %||% list(adnca = .tlg_pre_nca_data(pknca_data()$conc))
+    })
+
+    # Based on the TLG list conditions for datasets() define the preselected rows in $Selection
+    observeEvent(list(tlg_order(), datasets()), {
+      req(datasets()$adnca)
 
       # Unparsable conditions will be ignored
       new_tlg_order <- tryCatch({
@@ -112,7 +125,7 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
           mutate(
             Selection = case_when(
               Condition == "" | is.na(Condition) | is.null(Condition) ~ Selection,
-              any(unique(toupper(data()$adnca$PCSPEC)) %in% Condition) ~ TRUE,
+              any(unique(toupper(datasets()$adnca$PCSPEC)) %in% Condition) ~ TRUE,
               TRUE ~ Selection
             )
           )
@@ -131,7 +144,7 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
       dplyr::filter(tlg_order(), Selection) %>%
         dplyr::select(Type, Dataset, Output, Footnote, Stratification, Comment)
     }) %>%
-      bindEvent(data(), input$confirm_add_tlg, input$remove_tlg)
+      bindEvent(datasets(), input$confirm_add_tlg, input$remove_tlg)
 
     selected_tlg_state <- reactable_server(
       "selected_tlg_table",
@@ -243,9 +256,9 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
     })
 
     # Toggle submit button depending on whether the data is available #
-    observeEvent(data(), ignoreInit = FALSE, ignoreNULL = FALSE, {
-      shinyjs::toggleState("submit_tlg_order", !is.null(data()$adnca))
-      shinyjs::toggleState("submit_tlg_order_alt", !is.null(data()$adnca))
+    observeEvent(datasets(), ignoreInit = FALSE, ignoreNULL = FALSE, {
+      shinyjs::toggleState("submit_tlg_order", !is.null(datasets()$adnca))
+      shinyjs::toggleState("submit_tlg_order_alt", !is.null(datasets()$adnca))
     })
 
     #' change tab to first populated tab
@@ -268,7 +281,7 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
 
     # Submit the TLG order, filter selected TLGs
     tlg_order_filtered <- reactive({
-      req(data())
+      req(datasets()$adnca)
       tlg_order_filt <- tlg_order()[tlg_order()$Selection, ]
       log_debug("Submitted TLGs:\n", paste0("* ", tlg_order_filt$Description, collapse = "\n"))
 
@@ -276,18 +289,18 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
     }) %>%
       bindEvent(c(input$submit_tlg_order))
 
-    # TLGs use full exported CDISC datasets. Summary tables and mean plots
-    # filter their own exclusion flags; individual plots and listings retain all rows.
+    # Summary tables and mean plots filter their own exclusion flags.
+    # Individual plots and listings retain all rows.
     # Restore labels for annotation syntax after the CDISC boundary.
     conc_data <- reactive({
-      req(data())
-      apply_labels(data()$adnca, type = "ADNCA")
+      req(datasets()$adnca)
+      apply_labels(datasets()$adnca, type = "ADNCA")
     })
     adpp_data <- reactive({
       # A PK-parameter (ADPP) output was requested but NCA has not been run, so
       # ADPP is unavailable. Surface it as a toast in addition to the inline
       # placeholder, since the empty panel alone reads as a silent failure.
-      if (is.null(data()$adpp)) {
+      if (is.null(datasets()$adpp)) {
         # Fixed id so multiple ADPP panels collapse into one toast rather than
         # stacking an identical message per output.
         showNotification(
@@ -296,10 +309,10 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
         )
       }
       validate(need(
-        !is.null(data()$adpp),
+        !is.null(datasets()$adpp),
         "ADPP data is not available. Run NCA first to view PK parameter outputs."
       ))
-      apply_labels(data()$adpp, type = "ADPP")
+      apply_labels(datasets()$adpp, type = "ADPP")
     })
 
     # dataset name -> data reactive.
@@ -308,8 +321,7 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
       ADPP  = adpp_data
     )
 
-    # Keep the study's actual grouping metadata while taking values and flags
-    # exclusively from CDISC. Export renames analyte/specimen in ADPP.
+    # Keep the study grouping metadata and expose the corresponding ADPP aliases.
     grouping_vars <- reactive({
       groups <- tryCatch(names(PKNCA::getGroups(pknca_data()$conc)),
                          error = function(e) character())
@@ -337,6 +349,22 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
     # inside moduleServer(), so it is per-session.
     .tlg_registry <- new.env(parent = emptyenv())
 
+    imported_labels <- reactive({
+      withCallingHandlers(
+        .normalize_tlg_labels(settings_override()$tlg_labels, .TLG_DEFINITIONS),
+        warning = function(w) {
+          showNotification(conditionMessage(w), type = "warning", duration = 10)
+          invokeRestart("muffleWarning")
+        }
+      )
+    })
+
+    # Include imported labels for outputs that have not been opened/selected yet.
+    # Registered modules supply their current raw text, so tokens remain editable.
+    session$userData$tlg_labels <- function() {
+      .collect_tlg_labels(.tlg_registry, imported_labels())
+    }
+
     # Shared helper: build navset_pill_list panels for one TLG type.
     # Factored out to eliminate the copy-paste across table / graph / listing
     # renderUI blocks.  `id_suffix` must be unique per type to produce
@@ -356,11 +384,17 @@ tab_tlg_server <- function(id, data, pknca_data = reactive(NULL)) {
           # Only register the Shiny module once per session to avoid accumulating
           # duplicate pagination observers on re-submit.
           if (!exists(module_id, envir = .registered_modules, inherits = FALSE)) {
-            items <- tlg_module_server(
-              module_id, tlg_data, type, get(g_def$fun), g_def$options, grouping_vars
+            # A default table split is already constant within each table.
+            groups <- reactive(setdiff(grouping_vars(), g_def$options$list_vars$default))
+            module <- tlg_module_server(
+              module_id, tlg_data, type, get(g_def$fun), g_def$options, groups,
+              refresh_trigger = reactive(input$submit_tlg_order),
+              label_settings = reactive(imported_labels()[[g_key]])
             )
             assign(module_id, TRUE, envir = .registered_modules)
-            assign(g_key, list(def = g_def, type = type, items = items), envir = .tlg_registry)
+            assign(g_key, list(
+              def = g_def, type = type, items = module$items, labels = module$labels
+            ), envir = .tlg_registry)
           }
           tlg_module_ui(session$ns(module_id), type, g_def$options)
         } else {

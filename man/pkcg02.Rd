@@ -91,16 +91,18 @@ retain circular points. A footnote explains the crosses in plots containing
 flagged records, including interactive plots and static exports.
 }
 \examples{
-# Make an example small dataset
-adnca <- adnca_example
-adnca <- adnca[adnca$USUBJID \%in\% unique(adnca$USUBJID)[c(1, 2)],]
+# Select one dose profile for two subjects in the same cohort.
+adnca <- subset(
+  adnca_example,
+  USUBJID \%in\% c("S1-01", "S1-03") & PCSPEC == "SERUM" &
+    PARAM == "DrugA" & ATPTREF == "DOSE 1"
+)
 attr(adnca[["AFRLT"]], "label") <- "Actual time from first dose"
 attr(adnca[["AVAL"]], "label") <- "Analysis value"
 
-# Run the function
 plots <- pkcg02(adnca)
 plots_log <- pkcg02(adnca, scale = "LOG")
-plotly::plotly_build(plots[[1]]) # View the first plot
+# In an interactive session, display the first plot with plots[[1]].
 
 }
 \author{

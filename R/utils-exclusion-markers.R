@@ -124,6 +124,12 @@
         }, logical(1)))
       }, logical(1))
     ][1]
+    if (summary_only) {
+      return(paste0(
+        unname(details$dictionary[reason]), " ", label, " (", flag_var,
+        ' = "Y", ', source_col, ' = "', reason, '").'
+      ))
+    }
     paste0(
       unname(details$dictionary[reason]), " ", label, ": ", source_col,
       " = \"", reason, "\"."
@@ -150,7 +156,7 @@
 .add_sum_excl_footnote <- function(footnote, data, flag_var, dictionary = NULL) {
   .add_exclusion_footnotes(
     footnote, data, flag_var, .SUMMARY_EXCLUSION_MARKER,
-    "Summary and mean plots excluded", summary_only = TRUE,
+    "Record excluded from summary tables and plots", summary_only = TRUE,
     dictionary = dictionary
   )
 }

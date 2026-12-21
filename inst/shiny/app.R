@@ -246,7 +246,8 @@ server <- function(input, output, session) {
   tab_tlg_server(
     "tlg",
     tab_nca_outputs$cdisc,
-    pknca_data = tab_nca_outputs$processed_pknca_data
+    pknca_data = tab_nca_outputs$processed_pknca_data,
+    settings_override = tab_data_outputs$settings_override
   )
 
   # ABOUT ----

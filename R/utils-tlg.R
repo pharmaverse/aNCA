@@ -33,7 +33,7 @@
 #' Carry the widget's title, subtitle and footnote onto the ggplot behind it.
 #'
 #' On the plotly path these are set with `layout()` on the widget, not with `labs()`, so the
-#' ggplot stashed by [.with_ggplot()] -- the one the PNG and PDF export actually renders --
+#' ggplot stashed by `.with_ggplot()` -- the one the PNG and PDF export actually renders --
 #' would come out with no titles at all while the on-screen plot has them.  Applying them
 #' here keeps the downloaded image the same as what the user saw, which is the same reason
 #' the log scale is re-applied to the stashed ggplot rather than left to `layout()` (#1344).
@@ -89,6 +89,7 @@
 #'   object (plot, table, listing, ...).
 #'
 #' @return A named list of `fn` outputs.
+#' @importFrom formatters var_labels `var_labels<-`
 #' @noRd
 split_and_apply <- function(data, list_vars, fn) {
   present <- intersect(list_vars, names(data))
@@ -96,6 +97,9 @@ split_and_apply <- function(data, list_vars, fn) {
   if (length(present) == 0) {
     return(list(all = fn(data)))
   }
+
+  # Base row-subsetting drops column labels used by custom `!COLUMN` annotations.
+  column_labels <- var_labels(data)
 
   # Rows where any split column is NA are excluded: they cannot be assigned to a
   # meaningful group and would otherwise appear as a spurious "NA / PLASMA" page.
@@ -106,6 +110,7 @@ split_and_apply <- function(data, list_vars, fn) {
       "variable(s) [", paste(present, collapse = ", "), "] were excluded."
     )
     data <- data[complete_rows, , drop = FALSE]
+    var_labels(data) <- column_labels
   }
 
   if (nrow(data) == 0) return(list(all = fn(data)))
@@ -122,7 +127,9 @@ split_and_apply <- function(data, list_vars, fn) {
   )
 
   results <- lapply(levels(split_keys), function(key) {
-    fn(data[split_keys == key, , drop = FALSE])
+    split_data <- data[split_keys == key, , drop = FALSE]
+    var_labels(split_data) <- column_labels
+    fn(split_data)
   })
   setNames(results, levels(split_keys))
 }
@@ -179,24 +186,24 @@ filter_summary_excluded <- function(data, flag) {
 #'   metabolite rows are found. Used to populate sidebar choices. Default: `FALSE`.
 #'
 #' @return A filtered data frame containing only metabolite rows.
+#' @importFrom formatters var_labels `var_labels<-`
 #' @noRd
 filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allow_empty = FALSE) {
   # Preferred: explicit METABFL flag set by the NCA grouping variable
   if ("METABFL" %in% names(data) &&
         any(!is.na(data$METABFL) & data$METABFL != "")) {
-    return(
-      data[!is.na(data$METABFL) & data$METABFL != "", , drop = FALSE]
-    )
+    out <- data[!is.na(data$METABFL) & data$METABFL != "", , drop = FALSE]
+    var_labels(out) <- var_labels(data)
+    return(out)
   }
 
   # Fallback: PPCAT or PARAM column containing "metab"
   for (col in c("PPCAT", "PARAM")) {
     if (col %in% names(data) &&
           any(grepl("metab", data[[col]], ignore.case = TRUE))) {
-      return(
-        data[grepl("metab", data[[col]], ignore.case = TRUE), ,
-             drop = FALSE]
-      )
+      out <- data[grepl("metab", data[[col]], ignore.case = TRUE), , drop = FALSE]
+      var_labels(out) <- var_labels(data)
+      return(out)
     }
   }
 
@@ -219,7 +226,7 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #' by convention).
 #'
 #' Used by [t_pkpt03_col()], [t_pkpt08_uri()], and [t_pkpt11_gmr()] via
-#' [.build_pkpp_table()].  Placed here so future table functions can reuse it
+#' `.build_pkpp_table()`.  Placed here so future table functions can reuse it
 #' without duplicating the stat logic.
 #'
 #' @param vals Numeric vector (NAs already handled by caller or this function).
@@ -258,7 +265,7 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 }
 
 #' Human-readable display labels for the descriptive-statistic columns shared by
-#' the summary tables (`t_pkct01`, and everything built via [.build_pkpp_table()]).
+#' the summary tables (`t_pkct01`, and everything built via `.build_pkpp_table()`).
 #'
 #' The data frames keep their terse programmatic column names (`GeoMean`,
 #' `CV_pct`, ...) so downstream code and tests can reference them; these labels
@@ -282,8 +289,8 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #'
 #' Only statistic columns are touched; grouping/key columns (already labelled via
 #' [apply_labels()]) are left as-is.  Group-comparison tables prefix each
-#' statistic column with `"<level><.GROUP_SEP>"` (see [.pivot_group_blocks()]);
-#' the prefix is stripped before the [.STAT_LABELS] lookup so a prefixed leaf
+#' statistic column with `"<level><.GROUP_SEP>"` (see `.pivot_group_blocks()`);
+#' the prefix is stripped before the `.STAT_LABELS` lookup so a prefixed leaf
 #' such as `"Male<SEP>Mean"` still gets the "Mean" label.  Applied AFTER the
 #' `rbind` in the builders because `rbind` drops per-column attributes.
 #'
@@ -306,8 +313,8 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #' result to the statistics the user asked for, leaving every key / grouping
 #' column (and, for group-comparison tables, the column order) intact.  A column
 #' is a statistic column when its base name -- the part after any
-#' `"<level><.GROUP_SEP>"` prefix, matching [.apply_stat_labels()] -- is one of
-#' the names in [.STAT_LABELS].  Requested statistics that a given table never
+#' `"<level><.GROUP_SEP>"` prefix, matching `.apply_stat_labels()` -- is one of
+#' the names in `.STAT_LABELS`.  Requested statistics that a given table never
 #' produces (e.g. `n_blq` on ADPP tables, `GeoMean` on `t_pkpt08_uri`) are
 #' silently ignored.
 #'
@@ -342,7 +349,7 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #' A control character (unit separator) is used so it can never collide with
 #' real column-label text (arm names, RACE strings, ...).  The prefixed names
 #' are only a uniqueness device -- the group->columns mapping is carried
-#' explicitly via the `col_groups` attribute (see [.make_col_groups()]), so
+#' explicitly via the `col_groups` attribute (see `.make_col_groups()`), so
 #' render code never has to parse these names back apart.
 #' @noRd
 .GROUP_SEP <- ""
@@ -350,7 +357,7 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #' Ordered levels of a column-group variable.
 #'
 #' Natural (numeric-aware) sort of the non-missing values, with `NA` coerced to
-#' a literal `"NA"` level appended last -- mirroring how [.natural_sort_key()]
+#' a literal `"NA"` level appended last -- mirroring how `.natural_sort_key()`
 #' and the row-key handling keep missing values visible rather than dropping
 #' them.
 #'
@@ -382,7 +389,7 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #' @param data The data frame the table is built from.
 #' @param reserved Character vector of variables that must NOT be reused as the
 #'   comparison variable (stratification / parameter / split columns).
-#' @return A character vector of ordered group levels (from [.group_levels()]).
+#' @return A character vector of ordered group levels (from `.group_levels()`).
 #' @noRd
 .resolve_col_group <- function(col_group_var, data, reserved) {
   if (!col_group_var %in% names(data)) {
@@ -414,17 +421,17 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #' of `cell_df` and the resulting one-row statistic block is renamed with a
 #' `"<level><.GROUP_SEP><stat>"` prefix; all blocks are then `cbind`'d together.
 #' Empty subsets still yield a rectangular `n = 0 / NA` block (both
-#' [.summarise_adpp()] and `.summarise_group()` handle empty input), so the
+#' `.summarise_adpp()` and `.summarise_group()` handle empty input), so the
 #' result is the same width regardless of which levels are populated in this cell.
 #'
-#' Readable leaf labels are (re-)applied by [.apply_stat_labels()] on the final
+#' Readable leaf labels are (re-)applied by `.apply_stat_labels()` on the final
 #' wide table AFTER the builder's `rbind` (which drops column attributes), so this
 #' helper only computes and prefixes the blocks.
 #'
 #' @param cell_df Rows for a single (stratum x parameter) / row-key cell.
 #' @param group_var Column whose levels become side-by-side groups.
 #' @param group_levels Ordered levels defining the column order
-#'   (from [.resolve_col_group()]).
+#'   (from `.resolve_col_group()`).
 #' @param block_fn Function taking a data-frame subset and returning a one-row
 #'   statistic data frame (e.g. `.summarise_group`, or a `summary_fn` wrapper).
 #' @return A one-row data frame of all per-group statistic blocks, side by side.
@@ -446,7 +453,7 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 #'
 #' Consumed at render time by `define_col_groups()` to emit
 #' `reactable::colGroup()` spanners.  Storing the exact leaf names (rather than
-#' re-deriving them by parsing) means a group value containing [.GROUP_SEP] can
+#' re-deriving them by parsing) means a group value containing `.GROUP_SEP` can
 #' never corrupt the grouping.
 #'
 #' @param group_levels Ordered group levels.
@@ -499,4 +506,72 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
 .get_var_label <- function(data, var) {
   lbl <- attr(data[[var]], "label")
   if (!is.null(lbl)) lbl else var
+}
+
+#' Resolve a title/subtitle/footnote string against one split of the data.
+#'
+#' Thin wrapper over [parse_annotation()] that makes the result safe to hand to a
+#' renderer.  `$COL` expands to `unique(data[[COL]])`, so a token naming a column
+#' that varies within the split -- `$TRT01A` is the usual offender, since a table
+#' split by analyte still spans every treatment arm -- makes `glue()` return one
+#' string per value.  A vector reaching `labs()` or `as_listing()` blanks the
+#' label outright rather than erroring, so collapse to a single string instead.
+#'
+#' @param data A data frame: the split the label is being rendered for.
+#' @param text Character annotation string, or `NULL`.
+#' @return A character scalar, or `NULL` when `text` is `NULL`/empty.
+#' @noRd
+.tlg_label <- function(data, text) {
+  if (is.null(text) || !any(nzchar(text))) return(NULL)
+  parsed <- as.character(parse_annotation(data, text))
+  if (length(parsed) > 1) parsed <- paste(parsed, collapse = ", ")
+  parsed
+}
+
+#' Default subtitle naming each table-split variable and its value.
+#'
+#' Mirrors the `listgroup_vars` subtitle that [l_pkcl01()] builds, so a table
+#' split into several outputs says which analyte/specimen each one covers.
+#' Derived from the split variables rather than hardcoded because the user can
+#' change them in the sidebar: a static `"Analyte: $PARAM"` would resolve to a
+#' vector -- and so render blank -- as soon as `PARAM` stopped being a split
+#' variable.
+#'
+#' The variable name half is resolved through `.get_var_label()` rather than
+#' emitted as a `!VAR` token: `parse_annotation()` yields the literal string
+#' `"ERR"` for a column with no `label` attribute, and ADNCA carries no label on
+#' `PARAM`/`PCSPEC`, which produced subtitles reading `"ERR: DrugA"`.
+#'
+#' @param data      The data frame being split, used to look up column labels.
+#' @param list_vars Character vector of table-split columns.
+#' @return A character scalar annotation template, or `NULL` when there are no
+#'   split variables.
+#' @noRd
+.split_subtitle <- function(data, list_vars) {
+  if (length(list_vars) == 0) return(NULL)
+  paste(
+    vapply(list_vars, function(v) .get_var_label(data, v), character(1)),
+    paste0("$", list_vars),
+    sep = ": ", collapse = "\n"
+  )
+}
+
+#' Attach resolved title/subtitle/footnote to a rendered table.
+#'
+#' Table TLGs return plain data frames that the Shiny layer hands to `reactable`,
+#' which has nowhere to put a title.  The resolved strings ride along as
+#' attributes -- the same mechanism `col_groups` already uses -- and
+#' `render_table_outputs()` renders them around the table.
+#'
+#' @param df       The rendered table.
+#' @param data     The split of the source data `df` was built from, used to
+#'   resolve `$COL` / `!COL` tokens.
+#' @param title,subtitle,footnote Annotation strings, or `NULL`.
+#' @return `df` with `tlg_title` / `tlg_subtitle` / `tlg_footnote` attributes.
+#' @noRd
+.attach_table_labs <- function(df, data, title, subtitle, footnote) {
+  attr(df, "tlg_title")    <- .tlg_label(data, title)
+  attr(df, "tlg_subtitle") <- .tlg_label(data, subtitle)
+  attr(df, "tlg_footnote") <- .tlg_label(data, footnote)
+  df
 }

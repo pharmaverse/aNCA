@@ -5,6 +5,8 @@
 #' values and/or number of digits displayed.
 #'
 #' @param data A data frame containing the PK concentration data.
+#' @param marker_data Full source dataset used to assign exclusion markers. Defaults
+#'   to `data`. Supply the original dataset when listing a subset of its rows.
 #' @param listgroup_vars A character vector specifying the variables to separate lists.
 #' @param grouping_vars A character vector specifying the grouping variables within each list.
 #' @param displaying_vars A character vector specifying the variables to display in the listing.
@@ -91,7 +93,8 @@ l_pkcl01 <- function(
   title = paste0("Listing of PK Concentration by Treatment Group,",
                  "Subject and Nominal Time, PK Population"),
   subtitle = NULL,
-  footnote = NULL
+  footnote = NULL,
+  marker_data = data
 ) {
 
   if (!requireNamespace("rlistings", quietly = TRUE)) {
@@ -216,10 +219,10 @@ l_pkcl01 <- function(
     "NA"
   )
   sum_dictionary <- .exclusion_details(
-    data_grouped, "PKSUMXF", .SUMMARY_EXCLUSION_MARKER, summary_only = TRUE
+    marker_data, "PKSUMXF", .SUMMARY_EXCLUSION_MARKER, summary_only = TRUE
   )$dictionary
   nca_dictionary <- .exclusion_details(
-    data_grouped, "NCAXFL", .NCA_EXCLUSION_MARKER
+    marker_data, "NCAXFL", .NCA_EXCLUSION_MARKER
   )$dictionary
   data_grouped <- .mark_sum_excl_vals(
     data_grouped, "PKSUMXF", value_vars, na_str, dictionary = sum_dictionary
@@ -316,7 +319,12 @@ l_pkcl01_tad <- function(data, ...) {
 #' @param displaying_vars Character vector of columns to display. When `NULL`
 #'   (default), uses `c("NFRLT", "AFRLT", "AVAL")` plus `VOLUME`/`VOLUMEU`
 #'   if those columns exist in the data.
+#' @param title Main listing title. Bound as a named parameter rather than left
+#'   to `...` so the sidebar can expose it: forwarding a user-supplied `title`
+#'   through `...` while the wrapper also sets one is a duplicate-argument error
+#'   at render time.
 #' @param ... Additional arguments forwarded to [l_pkcl01()].
+#' @inheritParams l_pkcl01
 #'
 #' @return A named list of `listing_df` objects.
 #' @details `PCSPEC` is required to identify urine records. Missing specimen
@@ -336,7 +344,12 @@ l_pkcl02_uri <- function(
   urine_specs     = c("URINE"),
   listgroup_vars  = c("PARAM", "PCSPEC"),
   displaying_vars = NULL,
-  ...
+  title = paste0(
+    "Listing of Urine PK Concentration and Volume ",
+    "by Treatment Group, Subject and Nominal Time, PK Population"
+  ),
+  ...,
+  marker_data = data
 ) {
   if (!all(toupper(urine_specs) %in% "URINE")) {
     .tlg_warn(
@@ -349,8 +362,8 @@ l_pkcl02_uri <- function(
       "Provide PCSPEC to identify urine concentration records."
     )
   }
-  data <- filter(data, toupper(.data$PCSPEC) %in% "URINE")
-  if (nrow(data) == 0) {
+  urine <- filter(data, toupper(.data$PCSPEC) %in% "URINE")
+  if (nrow(urine) == 0) {
     stop(
       "l_pkcl02_uri: no urine concentration data found. ",
       "Ensure PCSPEC contains URINE (case-insensitive)."
@@ -363,13 +376,11 @@ l_pkcl02_uri <- function(
   }
 
   l_pkcl01(
-    data,
+    urine,
+    marker_data = marker_data,
     listgroup_vars  = listgroup_vars,
     displaying_vars = displaying_vars,
-    title = paste0(
-      "Listing of Urine PK Concentration and Volume ",
-      "by Treatment Group, Subject and Nominal Time, PK Population"
-    ),
+    title = title,
     ...
   )
 }

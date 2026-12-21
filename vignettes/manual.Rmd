@@ -535,11 +535,19 @@ Title: Study $STUDYID - !PARAM Analysis
 
 ### Listing exclusion markers
 
+Before NCA, concentration listings use the mapped and manual exclusions from
+the processed concentration data. Unselected source columns do not mark records.
+After NCA, the same order uses the exported ADNCA and ADPP datasets without
+resubmission. Restoring older settings replaces the previous automatic listing
+footnote with explanations for the displayed markers. Custom footnotes are retained.
 Listings retain records excluded from summaries (`PKSUMXF` in ADNCA and `PPSUMXF` in ADPP).
-Summary reasons use `*`, `**`, and so on; NCA reasons use `#`, `##`, and so on.
-The reason order is shared across the listing groups in a dataset. Multiple reasons are
-separated by commas, and a bare marker is reserved for exclusions without a reason when present.
-Missing values retain their markers. Footnotes identify the reason and its source column.
+Summary reasons use `*`, `**`, and so on. NCA reasons use `#`, `##`, and so on.
+The reason order is shared across a dataset, including urine and metabolite subsets.
+When calling a listing function on a subset in R, pass the full dataset as
+`marker_data` to keep the original markers. Commas separate multiple reasons.
+A bare marker is reserved for exclusions without a reason when present.
+Missing values retain their markers. Footnotes identify the reason, its source
+column and the applicable summary flag.
 
 PDF listings include these footnotes below the data. CSV exports include a companion
 `footnotes.csv` mapping notes to output files, and XLSX workbooks include a `Footnotes` sheet.

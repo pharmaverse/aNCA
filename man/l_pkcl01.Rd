@@ -13,7 +13,8 @@ l_pkcl01(
   title = paste0("Listing of PK Concentration by Treatment Group,",
     "Subject and Nominal Time, PK Population"),
   subtitle = NULL,
-  footnote = NULL
+  footnote = NULL,
+  marker_data = data
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ l_pkcl01(
 \item{subtitle}{A character string to parse specifying the subtitle to use for each list.}
 
 \item{footnote}{A character string to parse specifying the footnote of the listing table.}
+
+\item{marker_data}{Full source dataset used to assign exclusion markers. Defaults
+to \code{data}. Supply the original dataset when listing a subset of its rows.}
 }
 \value{
 A list of listings, each corresponding to a unique combination of
