@@ -536,9 +536,11 @@ Title: Study $STUDYID - !PARAM Analysis
 ### Listing exclusion markers
 
 Before NCA, concentration listings use the mapped and manual exclusions from
-the processed concentration data. Unselected source columns do not mark records.
-After NCA, the same order uses the exported ADNCA and ADPP datasets without
-resubmission. Restoring older settings replaces the previous automatic listing
+the processed concentration data. The app ignores NCA exclusion columns you
+did not select.
+After NCA, listings automatically use the exported ADNCA and ADPP datasets.
+You do not need to submit the order again.
+Restoring older settings replaces the previous automatic listing
 footnote with explanations for the displayed markers. Custom footnotes are retained.
 Listings retain records excluded from summaries (`PKSUMXF` in ADNCA and `PPSUMXF` in ADPP).
 Summary reasons use `*`, `**`, and so on. NCA reasons use `#`, `##`, and so on.
