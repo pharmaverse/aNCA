@@ -1,3 +1,9 @@
+# aNCA (development version)
+
+* Restore TLG selections, sidebar options, labels and comments from standalone or ZIP settings (#1528).
+* Restoring an NCA session reruns the analysis with the restored data and settings and clears outdated results (#1528).
+* Clearing grouping fields keeps subject IDs in individual listings and separates subjects and colored profiles in concentration plots. Summary tables and plots keep distinct measurements and units separate (#1528).
+
 # aNCA 0.2.0
 
 ## Data & settings

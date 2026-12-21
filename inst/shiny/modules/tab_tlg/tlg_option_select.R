@@ -126,23 +126,88 @@ tlg_option_select_ui <- function(id, opt_def, data, grouping_vars = reactive(cha
 #' @param reset_trigger a reactive expression on which the module will restore its returned value
 #'                      to the default one.
 #' @param grouping_vars Reactive grouping variables for the `.pknca_groups` default.
+#' @param value_override Reactive selection restored from settings.
+#' @param choices_from Reactive source column for a dependent filter selector.
 #' @returns a reactive with the input value
 tlg_option_select_server <- function(id, opt_def, data, reset_trigger,
-                                     grouping_vars = reactive(character())) {
+                                     grouping_vars = reactive(character()),
+                                     value_override = reactive(NULL),
+                                     choices_from = reactive(NULL)) {
   moduleServer(id, function(input, output, session) {
-    #' Reset the input to default value upon reset_trigger
-    observeEvent(reset_trigger(), {
-      config <- .tlg_select_config(opt_def, data, grouping_vars)
-      updatePickerInput(session, "select", selected = config$selected)
+    config <- reactive({
+      definition <- .tlg_select_definition(opt_def, choices_from())
+      tryCatch(.tlg_select_config(definition, data, grouping_vars),
+               shiny.silent.error = function(e) NULL)
     })
+    value <- reactiveVal(NULL)
+    selected <- function(candidate, warn = FALSE) {
+      .tlg_select_value(candidate, config(), opt_def$multiple, id, warn)
+    }
+    # The restored dataset can arrive after the settings. Keep the original
+    # request until it matches, even if the old picker echoes an empty subset.
+    pending <- reactiveVal(NULL)
+    observeEvent(input$select, {
+      req("select" %in% names(input), config())
+      choice <- selected(input$select)
+      if (!is.null(pending()) && identical(choice, value())) return()
+      pending(NULL)
+      value(choice)
+    }, ignoreNULL = FALSE)
+    observeEvent(value_override(), {
+      pending(value_override())
+      value(NULL)
+    }, ignoreNULL = FALSE, priority = 100)
+    observeEvent(list(config(), value_override()), {
+      state <- .tlg_select_state(pending(), value(), config(), opt_def$multiple, id)
+      pending(state$pending)
+      value(state$value)
+      req(config())
+      updatePickerInput(session, "select", choices = config()$choices, selected = value())
+    }, priority = if (is.null(opt_def$choices_from)) 90 else 80)
+    observeEvent(reset_trigger(), {
+      pending(NULL)
+      value(if (is.null(config())) NULL else selected(config()$selected))
+      updatePickerInput(session, "select", selected = value())
+    }, ignoreInit = TRUE)
 
     reactive({
-      # A `multiple` pickerInput with nothing selected returns NULL (a single
-      # select returns ""). Coerce NULL to "" so an unset optional widget flows
-      # through the option filter as "use the function default" rather than
-      # tripping the is-null guard in tlg_module_server that halts the whole
-      # render (which blanked every table carrying an empty multi-select).
-      input$select %||% ""
+      if (is.null(config()) && is.null(value())) return(NULL)
+      if (is.null(value())) selected(config()$selected) else value()
     })
   })
+}
+
+# Resolve a restore before falling back to the current selection or catalog
+# default. Only NULL means absent, since character(0) is an intentional clear.
+.tlg_select_state <- function(pending, current, config, multiple, id) {
+  candidate <- if (is.null(pending)) current else pending
+  if (is.null(config)) return(list(pending = pending, value = candidate))
+
+  warn <- !is.null(candidate)
+  if (is.null(candidate)) candidate <- config$selected
+  choice <- .tlg_select_value(candidate, config, multiple, id, warn)
+  if (!length(setdiff(candidate, c("", choice)))) pending <- NULL
+  list(pending = pending, value = choice)
+}
+
+#' Keep valid selections without confusing an explicit clear with an absent input.
+#' @noRd
+.tlg_select_value <- function(candidate, config, multiple, id, warn = FALSE) {
+  candidate <- as.character(candidate)
+  if (is.null(config)) return(candidate)
+  available <- as.character(config$choices)
+  missing <- setdiff(candidate, c("", available))
+  if (warn && length(missing)) {
+    showNotification(paste0("Skipped unavailable TLG selections for ", id, ": ",
+                            paste(missing, collapse = ", ")), type = "warning")
+  }
+  kept <- intersect(candidate, available)
+  if (!isTRUE(multiple) && !length(kept)) "" else kept
+}
+
+#' Resolve the source column for a dependent selector.
+#' @noRd
+.tlg_select_definition <- function(definition, column) {
+  if (length(column) == 1L && nzchar(column)) definition$choices <- paste0("$", column)
+  definition
 }

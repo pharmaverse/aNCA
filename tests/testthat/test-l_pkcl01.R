@@ -418,3 +418,28 @@ describe("l_pkcl02_uri", {
     expect_equal(actual, expected)
   })
 })
+
+
+describe("l_pkcl01: explicit empty split selection", {
+  it("combines all records in one listing when no split columns are selected", {
+    skip_if_not_installed("rlistings")
+    result <- l_pkcl01(adnca, listgroup_vars = character(), grouping_vars = "USUBJID")
+    expect_named(result, "all")
+    expect_equal(nrow(result[[1]]), nrow(adnca))
+    expect_setequal(result[[1]]$USUBJID, adnca$USUBJID)
+    expect_equal(as.numeric(result[[1]]$AVAL[2:3]), as.numeric(adnca$AVAL[2:3]))
+  })
+})
+
+describe("Individual concentration listing identity", {
+  it("keeps both subject IDs visible when grouping is cleared or reduced", {
+    skip_if_not_installed("rlistings")
+    two <- transform(adnca[1:2, ], NFRLT = 1, AVAL = c(5, 12))
+    for (groups in list(character(), "TRT01A")) {
+      page <- l_pkcl01(two, grouping_vars = groups, displaying_vars = "AVAL")[[1]]
+      expect_true("USUBJID" %in% rlistings::listing_dispcols(page))
+      expect_equal(as.character(page$USUBJID), c("1", "2"))
+      expect_equal(as.numeric(page$AVAL), c(5, 12))
+    }
+  })
+})

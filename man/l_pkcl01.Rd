@@ -21,7 +21,8 @@ l_pkcl01(
 
 \item{listgroup_vars}{A character vector specifying the variables to separate lists.}
 
-\item{grouping_vars}{A character vector specifying the grouping variables within each list.}
+\item{grouping_vars}{A character vector specifying the grouping variables within each list.
+Subject ID is retained as a key unless already displayed.}
 
 \item{displaying_vars}{A character vector specifying the variables to display in the listing.}
 

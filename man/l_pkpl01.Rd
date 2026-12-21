@@ -27,7 +27,8 @@ l_pkpl01_mp(data, ...)
 into separate listings. Default: \code{c("PPCAT", "PPSPEC")}.}
 
 \item{grouping_vars}{Character vector of key/header columns within each
-listing (shown as indented row keys). Default: \code{c("TRT01A", "USUBJID")}.}
+listing. Subject ID is always retained, along with any varying analytes
+and specimens that are not separate pages. Default: \code{c("TRT01A", "USUBJID")}.}
 
 \item{param_var}{Column whose unique values become display columns after
 pivoting wide. Default: \code{"PARAM"}.}

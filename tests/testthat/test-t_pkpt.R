@@ -116,12 +116,29 @@ describe("t_pkpt03_col: multi-variable stratification and filtering (#1356)", {
     expect_equal(serum, plasma * 2)
   })
 
-  it("single scalar strat_var still works (regression, no PARAM in rows)", {
-    result <- t_pkpt03_col(pkpt_data, strat_var = "TRT01A")[[1]]
-    expect_true("TRT01A" %in% names(result))
-    expect_false("PARAM" %in% names(result))
-    # One row per treatment arm, aggregated across all parameters.
-    expect_equal(nrow(result), length(unique(pkpt_data$TRT01A)))
+  it("keeps parameters separate with partial or empty row selections", {
+    by_arm <- t_pkpt03_col(pkpt_data, strat_var = "TRT01A")[[1]]
+    expect_equal(by_arm$Mean[by_arm$PARAM == "Cmax"], c(6, 10))
+    expect_equal(by_arm$Mean[by_arm$PARAM == "AUClast"], c(21, 40))
+
+    pooled <- t_pkpt03_col(pkpt_data, strat_var = character())[[1]]
+    expect_equal(pooled$Mean[pooled$PARAM == "Cmax"], 8)
+    expect_equal(pooled$Mean[pooled$PARAM == "AUClast"], 30.5)
+    expect_equal(as.integer(pooled$n), rep(6, 3))
+  })
+
+  it("separates units before deduplication and respects comparison columns", {
+    one <- subset(pkpt_data, PARAM == "Cmax")
+    mixed <- rbind(one, transform(one, AVAL = AVAL / 1000, AVALU = "ug/mL"))
+    tbl <- t_pkpt03_col(mixed, strat_var = character())[[1]]
+    expect_equal(tbl$Mean[tbl$AVALU == "ng/mL"], 8)
+    expect_equal(tbl$Mean[tbl$AVALU == "ug/mL"], 0.008)
+    cols <- t_pkpt03_col(
+      mixed, strat_var = character(), col_group_var = "AVALU", stats = "Mean"
+    )[[1]]
+    expect_equal(nrow(cols), 1L)
+    expect_equal(as.numeric(cols), c(8, 0.008))
+    expect_error(t_pkpt11_gmr(mixed), "Split the GMR table by AVALU")
   })
 
   it("param_filter keeps only the requested PARAM values", {
@@ -234,6 +251,13 @@ describe("t_pkpt11_gmr", {
   it("contains GMR, CI_lower, CI_upper columns", {
     result <- t_pkpt11_gmr(pkpt_data, ref_arm = "10mg")[[1]]
     expect_true(all(c("GMR", "CI_lower", "CI_upper") %in% names(result)))
+  })
+
+  it("accepts a custom code column that uniquely identifies each measurement", {
+    coded <- transform(pkpt_data, PPTESTCD = PARAMCD)
+    result <- t_pkpt11_gmr(coded, param_var = "PPTESTCD", ref_arm = "10mg")[[1]]
+    expected <- exp(mean(log(c(10, 11, 9))) - mean(log(c(5, 6, 7))))
+    expect_equal(result$GMR[result$PPTESTCD == "CMAX"], round(expected, 3))
   })
 
   it("GMR is ratio of geometric means (50mg / 10mg)", {
@@ -458,7 +482,7 @@ describe("t_pkpt: stats selection", {
 
   it("flows through t_pkpt07_norm and the MP wrapper", {
     norm <- t_pkpt07_norm(
-      transform(pkpt_data, PARAMCD = "CMAXD", PARAM = "Cmax/D"),
+      transform(pkpt_data, PARAMCD = "CMAXD", PARAM = "Cmax/D", AVALU = "ng/mL/mg"),
       stats = c("n", "Mean")
     )[[1]]
     expect_equal(names(norm), c("TRT01A", "PARAM", "n", "Mean"))
@@ -480,8 +504,9 @@ describe(".build_pkpp_table: dedup key", {
     res <- aNCA:::.build_pkpp_table(
       adpp, strat_vars = "TRT01A", value_var = "AVAL", summary_fn = aNCA:::.summarise_adpp
     )
-    expect_equal(res$n[1], 4)
-    expect_equal(res$Mean[1], mean(adpp$AVAL))
+    expect_equal(as.integer(res$n), c(2, 2))
+    expect_equal(res$Mean[res$PPCAT == "DrugA"], 110)
+    expect_equal(res$Mean[res$PPCAT == "Metab-DrugA"], 25)
   })
 
   it("still collapses duplicate rows repeated across dose events", {

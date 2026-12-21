@@ -575,3 +575,33 @@ filter_metabolite_rows <- function(data, caller = "filter_metabolite_rows", allo
   attr(df, "tlg_footnote") <- .tlg_label(data, footnote)
   df
 }
+
+# Within a table page, add only the measurement keys that still distinguish
+# values in the same cell. For example, PARAM often determines PARAMCD and
+# AVALU, but the same parameter can also be reported in different units.
+.tlg_measurement_keys <- function(df, by, value_var) {
+  keys <- intersect(
+    c("PPCAT", "PARAM", "PARAMCD", "PCSPEC", "PPSPEC", "RRLTU",
+      paste0(value_var, "U"), "AVALU"),
+    names(df)
+  )
+  by <- intersect(by, names(df))
+  count <- if (length(by)) nrow(unique(df[by])) else 1L
+  extra <- character()
+  for (key in setdiff(keys, by)) {
+    n <- nrow(unique(df[c(by, extra, key)]))
+    if (n > count) {
+      extra <- c(extra, key)
+      count <- n
+    }
+  }
+  extra
+}
+
+#' Build split identifiers, with one combined group for an explicit empty selection.
+#' @param ... Grouping vectors supplied by the rendering function.
+#' @returns A factor of interaction keys, or the recyclable single level `all`.
+#' @noRd
+.tlg_group_ids <- function(...) {
+  if (length(list(...))) interaction(...) else factor("all")
+}

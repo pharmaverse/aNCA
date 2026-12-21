@@ -2,15 +2,12 @@
 #'
 #' Deduplicates to one row per subject x stratum, then applies `summary_fn` to
 #' the numeric values for each stratum.  A "stratum" is the combination of every
-#' column in `strat_vars` -- the parameter column (`PARAM`) is just one more
-#' stratification variable, so the row layout is fully controlled by the caller's
-#' `strat_var` selection (see `t_pkpt03_col`).  Rows are grouped by the
-#' `interaction()` of the (present) `strat_vars`, mirroring `t_pkct01()`.
+#' selected row column and any additional measurement keys needed to keep
+#' analytes, specimens, parameters and units separate.
 #'
 #' @param df Data frame (one split from `split_and_apply`).
 #' @param strat_vars Character vector of columns whose combination defines the
-#'   table rows.  Absent columns are silently dropped; an empty set yields a
-#'   single summary row over all rows.
+#'   table rows. Absent columns are silently dropped.
 #' @param value_var Column name string of the numeric analysis value.
 #' @param summary_fn Function that takes a numeric vector and returns a
 #'   one-row `data.frame` of summary statistics.
@@ -29,6 +26,8 @@
                               col_group_var = NULL, group_levels = NULL,
                               stats = NULL) {
   strat_vars <- intersect(strat_vars, names(df))
+  extra <- .tlg_measurement_keys(df, c(strat_vars, col_group_var), value_var)
+  strat_vars <- c(strat_vars, extra)
 
   if ("USUBJID" %in% names(df)) {
     # Include AVISIT in the dedup key when present so that rows from different
@@ -111,8 +110,9 @@
 #'   adding it only helps when your ADPP actually contains visit information.
 #' @param strat_var One or more columns whose combination defines the table rows
 #'   (stratification). Default: `c("TRT01A", "PARAM")` -- statistics are
-#'   separated by treatment arm and parameter.  Add e.g. `"PCSPEC"` to also split
-#'   by specimen.  Any variable that is also a `list_vars` (table-split) column is
+#'   separated by treatment arm and parameter. Distinct analytes, specimens,
+#'   parameters and units remain separate even when grouping is cleared.
+#'   Any variable that is also a `list_vars` (table-split) column is
 #'   dropped from the rows, since it is constant within each split.
 #' @param value_var Column containing the numeric analysis value. Default: `"AVAL"`.
 #' @param param_filter Optional character vector of `PARAM` values to keep.
@@ -445,6 +445,7 @@ t_pkpt08_uri <- function(
 #'
 #' Computes geometric mean ratios (GMR) with 90% confidence intervals for
 #' selected PK parameters, comparing each treatment arm to a reference arm.
+#' Split incompatible measurements of a parameter into separate tables before comparison.
 #'
 #' @param data A CDISC ADPP data frame.
 #' @param ref_arm Character string identifying the reference treatment arm in
@@ -545,6 +546,12 @@ t_pkpt11_gmr <- function(
   }
 
   make_table <- function(df) {
+    # The reference and treatment arms must compare the same measurement.
+    extra <- .tlg_measurement_keys(df, param_var, value_var)
+    if (length(extra)) {
+      stop("Cannot compare incompatible measurements. Split the GMR table by ",
+           paste(extra, collapse = ", "), ".")
+    }
     # Deduplicate to one row per subject × parameter × stratum before computing
     # GMR.  ADPP multi-interval duplicates inflate n and produce falsely narrow CIs.
     # Include AVISIT in the key when present so multi-visit rows are preserved.

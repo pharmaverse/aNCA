@@ -39,7 +39,7 @@ separate tables. Default: \code{c("PARAM", "PCSPEC")}.}
 arm, visit reference, and nominal timepoint.  Add or remove columns to change
 how the rows are grouped.  Any variable that is also a \code{list_vars}
 (table-split) column is dropped from the rows, since it is constant within
-each split.}
+each split. Distinct analytes, specimens and units remain separate.}
 
 \item{value_var}{Column containing the numeric analysis value. Default:
 \code{"AVAL"}.}

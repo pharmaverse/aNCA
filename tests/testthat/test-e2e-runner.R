@@ -15,4 +15,17 @@ test_that("the installed app connects and displays the upload screen", {
   ))
   expect_true(app$get_js("document.body.innerText.includes('Upload File')"))
   expect_equal(app$get_js("document.querySelectorAll('.shiny-output-error').length"), 0)
+
+  # Parameter selection can update just after a longer settings debounce starts.
+  app$run_js("
+    buttonTimeout('#nca-run_nca', 300, 'Applying settings...', 'Run NCA');
+    buttonTimeout('#nca-run_nca', 20, 'Applying settings...', 'Run NCA');
+    setTimeout(() => {
+      window.ncaStillApplying = document.getElementById('nca-run_nca').disabled;
+    }, 100);
+  ")
+  app$wait_for_js("window.ncaStillApplying !== undefined")
+  expect_true(app$get_js("window.ncaStillApplying"))
+  app$wait_for_js("!document.getElementById('nca-run_nca').disabled")
+  expect_equal(app$get_js("document.getElementById('nca-run_nca').innerText"), "Run NCA")
 })

@@ -7,6 +7,7 @@
 #' @param data A data frame containing the PK concentration data.
 #' @param listgroup_vars A character vector specifying the variables to separate lists.
 #' @param grouping_vars A character vector specifying the grouping variables within each list.
+#'   Subject ID is retained as a key unless already displayed.
 #' @param displaying_vars A character vector specifying the variables to display in the listing.
 #' @param formatting_vars_table A data frame with the formatting of each variable. See details.
 #' @param title A character string to parse specifying the main title for the entire listing.
@@ -93,6 +94,9 @@ l_pkcl01 <- function(
     )
   }
 
+  # Every individual observation must remain attributable in print and export.
+  if (!"USUBJID" %in% displaying_vars) grouping_vars <- union(grouping_vars, "USUBJID")
+
   # If there are columns defined in the function that are not in the data, throw an error
   missing_cols <- setdiff(c(grouping_vars, displaying_vars), colnames(data))
   if (length(missing_cols) > 0) {
@@ -101,10 +105,10 @@ l_pkcl01 <- function(
 
   # If the title was not user defined use the listgroup_vars argument to do it
   if (is.null(subtitle)) {
-    subtitle <- paste(paste0("!", listgroup_vars),
-                      paste0("$", listgroup_vars),
-                      sep = ": ",
-                      collapse = "\n")
+    subtitle <- if (!length(listgroup_vars)) "" else paste(
+      paste0("!", listgroup_vars), paste0("$", listgroup_vars),
+      sep = ": ", collapse = "\n"
+    )
   }
 
   # A sidebar table option with no rows configured arrives as an empty data frame rather than
@@ -187,7 +191,7 @@ l_pkcl01 <- function(
   data_grouped <- data %>%
     mutate(across(all_of(listgroup_vars), as.character)) %>%
     rowwise() %>%
-    dplyr::mutate(id_list = interaction(!!!syms(listgroup_vars))) %>%
+    dplyr::mutate(id_list = .tlg_group_ids(!!!syms(listgroup_vars))) %>%
 
     # Format number of digits
     mutate(across(

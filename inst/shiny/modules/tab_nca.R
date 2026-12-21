@@ -84,7 +84,7 @@ tab_nca_ui <- function(id) {
 # .apply_param_exclusions is defined in inst/shiny/functions/utils-exclusions.R
 
 .validate_nca_run <- function(general_settings, processed_pknca_data,
-                              auto_nca_running, session) {
+                              automatic) {
   required_selections <- list(
     analyte = general_settings$analyte(),
     specimen = general_settings$pcspec(),
@@ -113,10 +113,7 @@ tab_nca_ui <- function(id) {
 
   if (nrow(pknca_data$intervals) == 0) {
     log_error("No valid NCA intervals available")
-    if (auto_nca_running()) {
-      auto_nca_running(FALSE)
-      session$userData$auto_replay_active <- FALSE
-      shiny::removeModal()
+    if (automatic) {
       showNotification(
         paste(
           "Session restored but NCA could not be auto-run:",
@@ -141,10 +138,7 @@ tab_nca_ui <- function(id) {
   interval_logicals <- vapply(pknca_data$intervals, is.logical, logical(1))
   if (all(!unlist(pknca_data$intervals[interval_logicals]))) {
     log_error("Invalid parameters")
-    if (auto_nca_running()) {
-      auto_nca_running(FALSE)
-      session$userData$auto_replay_active <- FALSE
-      shiny::removeModal()
+    if (automatic) {
       showNotification(
         paste(
           "Session restored but NCA could not be auto-run:",
@@ -166,6 +160,54 @@ tab_nca_ui <- function(id) {
   }
 
   pknca_data
+}
+
+# A restored run must not depend on clicking a temporarily disabled Setup button.
+# NULL invalidates all consumers of the last run, including Results, TLGs and ZIP.
+.nca_run_request <- function(manual, pknca_data, settings_override, auto_replay_ready,
+                             settled, processed_data, session) {
+  request <- reactiveVal(NULL)
+  pending <- reactiveVal(FALSE)
+
+  observeEvent(list(settings_override(), pknca_data()), {
+    request(NULL)
+  }, priority = 110)
+  observeEvent(auto_replay_ready(), {
+    pending(isTRUE(auto_replay_ready()) &&
+              identical(session$userData$auto_replay_target_tab, "nca") &&
+              isTRUE(session$userData$auto_replay_nca_ran))
+  }, ignoreNULL = FALSE)
+
+  # On replacement the previous debounced settings may still be available.
+  # Wait for the current settings AND the dependent parameter/interval updates.
+  ready <- debounce(reactive({
+    if (!pending() || !settled()) return(FALSE)
+    req(processed_data())
+    TRUE
+  }), 1000)
+  observeEvent(ready(), {
+    req(ready(), pending(), settled(), processed_data())
+    pending(FALSE)
+    request("replay")
+  })
+  observeEvent(manual(), {
+    pending(FALSE)
+    request(manual())
+  })
+
+  timeout <- debounce(pending, 10000)
+  observeEvent(timeout(), {
+    req(timeout(), pending())
+    pending(FALSE)
+    session$userData$auto_replay_active <- FALSE
+    removeModal()
+    log_warn("Auto-replay: NCA auto-run timed out.")
+    showNotification(
+      "Session restored but NCA could not be auto-run. Please run NCA manually.",
+      type = "warning", duration = 10
+    )
+  })
+  request
 }
 
 tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
@@ -205,55 +247,24 @@ tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
                      reactive(slope_rules()),
                      columns = NULL)
 
-    # Auto-replay: trigger NCA run once settings are applied and data is ready.
-    # Debounces processed_pknca_data to wait for the full settings cascade
-    # (analyte → pcspec → profile → parameters → data object) to settle.
-    auto_nca_pending <- reactiveVal(FALSE)
-    auto_nca_running <- reactiveVal(FALSE)
-    pknca_data_debounced <- processed_pknca_data %>% debounce(1000)
+    run_request <- .nca_run_request(
+      reactive(input$run_nca), pknca_data, settings_override, auto_replay_ready,
+      general_settings$settled, processed_pknca_data, session
+    )
 
-    observeEvent(auto_replay_ready(), {
-      req(auto_replay_ready())
-      target <- session$userData$auto_replay_target_tab %||% ""
-      nca_ran <- isTRUE(session$userData$auto_replay_nca_ran)
-      if (target == "nca" && nca_ran) {
-        auto_nca_pending(TRUE)
-        # Safety: if NCA auto-run doesn't trigger within 10s, dismiss popup
-        shinyjs::delay(10000, {
-          if (auto_nca_pending()) {
-            auto_nca_pending(FALSE)
-            session$userData$auto_replay_active <- FALSE
-            shiny::removeModal()
-            log_warn("Auto-replay: NCA auto-run timed out.")
-            showNotification(
-              "Session restored but NCA could not be auto-run. Please run NCA manually.",
-              type = "warning", duration = 10
-            )
-          }
+    res_nca <- reactive({
+      if (is.null(run_request())) return(NULL)
+      automatic <- identical(run_request(), "replay")
+      if (automatic) {
+        on.exit({
+          session$userData$auto_replay_active <- FALSE
+          removeModal()
         })
       }
-    })
-
-    # Trigger NCA once the debounced data object has settled.
-    observeEvent(pknca_data_debounced(), {
-      if (!auto_nca_pending()) return()
-      auto_nca_pending(FALSE)
-      log_info("Auto-replay: triggering NCA calculation.")
-      auto_nca_running(TRUE)
-      shinyjs::click("run_nca")
-    })
-
-    #' Triggers NCA analysis, creating res_nca reactive
-    res_nca <- reactive({
-      processed_data <- .validate_nca_run(
-        general_settings,
-        processed_pknca_data,
-        auto_nca_running,
-        session
-      )
+      processed_data <- .validate_nca_run(general_settings, processed_pknca_data, automatic)
       if (is.null(processed_data)) return(NULL)
 
-      if (!auto_nca_running()) {
+      if (!automatic) {
         loading_popup("Calculating NCA results...")
       }
 
@@ -335,31 +346,24 @@ tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
         showNotification(.parse_pknca_error(e), type = "error", duration = NULL)
         NULL
       }, finally = {
-        if (auto_nca_running()) {
-          auto_nca_running(FALSE)
-          session$userData$auto_replay_active <- FALSE
-          # Dismiss the "Restoring session..." popup
-          shiny::removeModal()
-          log_success("Auto-replay: session restored with NCA results.")
-        } else {
+        if (!automatic) {
           # Delay the removal of loading modal to give it enough time to render
           later::later(~shiny::removeModal(session = session), delay = 0.5)
         }
       })
     }) %>%
-      bindEvent(input$run_nca)
+      bindEvent(run_request(), ignoreNULL = FALSE)
 
-    # Hide "Run NCA first" overlay when Run NCA is clicked
-    observe({
-      shinyjs::hide(id = "nca_run_overlay")
-    }) %>%
-      bindEvent(input$run_nca)
-
-    observe({
-      req(res_nca())
-      session$userData$final_units <- res_nca()$data$units
-      session$userData$nca_ran <- TRUE
-    })
+    observeEvent(res_nca(), {
+      result <- res_nca()
+      session$userData$nca_ran <- !is.null(result)
+      session$userData$final_units <- result$data$units
+      shinyjs::toggle(id = "nca_run_overlay", condition = is.null(result))
+      if (is.null(result)) {
+        session$userData$results$nca_results <- NULL
+        session$userData$results$CDISC <- NULL
+      }
+    }, ignoreNULL = FALSE)
 
     # Parameter exclusions: users can exclude individual PK parameter rows
     # from summary tables and mean plots. Excluded rows get PPSUMXF = "Y" in ADPP.
@@ -422,12 +426,11 @@ tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
     list(
       res_nca = res_nca,
       processed_pknca_data = processed_pknca_data,
-      adpp = reactive(cdisc()$adpp)
+      adpp = reactive(if (!is.null(res_nca())) cdisc()$adpp)
     )
   })
 }
 
-#'
 #' Parses error from results calculation pipeline into a html-formatted message ready
 #' to be displayed in the interface.
 #'

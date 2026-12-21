@@ -339,3 +339,22 @@ describe("t_pkct01 labels", {
     expect_false(is.null(attr(out[[1]], "col_groups")))
   })
 })
+
+describe("Concentration summary measurement boundaries", {
+  it("separates analytes, specimens and units with no table splits", {
+    first <- transform(pkct01_data[3:4, ], AVALU = "ng/mL")
+    mixed <- rbind(
+      first, transform(first, PARAM = "Drug B", AVAL = c(20, 40)),
+      transform(first, AVALU = "ug/mL", AVAL = c(1, 2)),
+      transform(first, PCSPEC = "SERUM", AVAL = c(8, 12))
+    )
+    for (rows in list(character(), "NFRLT")) {
+      out <- t_pkct01(mixed, list_vars = character(), strat_var = rows)[[1]]
+      expect_equal(as.integer(out$n), rep(2, 4))
+      expect_equal(out$Mean[out$PARAM == "Drug B"], 30)
+      expect_equal(out$Mean[out$AVALU == "ug/mL"], 1.5)
+      expect_equal(out$Mean[out$PCSPEC == "SERUM"], 10)
+      expect_equal(sort(out$Mean), c(1.5, 5.5, 10, 30))
+    }
+  })
+})

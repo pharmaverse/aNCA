@@ -894,6 +894,29 @@ describe("stashed ggplot labelling", {
     expect_null(attr(p, "ggplot"))
   })
 })
+describe("Concentration plots: explicit empty split selection", {
+  it("renders one combined individual plot without changing the concentration values", {
+    for (render in list(g_pkcg01_lin, g_pkcg02_lin)) {
+      plots <- render(adnca, plotgroup_vars = character(), plotly = FALSE)
+      expect_length(plots, 1L)
+      expect_s3_class(plots[[1]], "ggplot")
+      expect_gt(nrow(plots[[1]]$data), 0L)
+      expect_true(all(plots[[1]]$data$AVAL %in% adnca$AVAL))
+      expect_equal(plots[[1]]$labels$subtitle, "Treatment Group: Dummy Treatment (N=3)")
+    }
+  })
+
+  it("renders one combined mean plot with the expected timepoint averages", {
+    mean_data <- mutate(adnca, DOSEA = 100, AVALC = as.character(AVAL))
+    plots <- g_pkcg03_lin(mean_data, plotgroup_vars = character(), plotly = FALSE)
+    expect_length(plots, 1L)
+    expect_s3_class(plots[[1]], "ggplot")
+    expected <- tapply(mean_data$AVAL, mean_data$NFRLT, mean)
+    expect_equal(plots[[1]]$data$mean,
+                 as.numeric(expected[as.character(plots[[1]]$data$NFRLT)]))
+    expect_equal(plots[[1]]$labels$subtitle, "")
+  })
+})
 
 describe("pkcg03: logarithmic error-bar coordinates", {
   it("truncates only log display coordinates and explains the floor without changing statistics", {
@@ -939,5 +962,69 @@ describe("pkcg03: logarithmic error-bar coordinates", {
     expect_equal(plot$data$.plot_upper, 1 + sqrt(3))
     expect_equal(plot$data$mean_sdi_lwr, 1 - sqrt(3))
     expect_false(grepl("truncated", plot$labels$caption))
+  })
+})
+
+describe("Concentration profile boundaries", {
+  profiles <- FIXTURE_CONC_DATA[rep(1, 4), ]
+  profiles$USUBJID <- rep(c("A", "B"), each = 2)
+  profiles$TRT01A <- "Same arm"
+  profiles$DOSEA <- 100
+  profiles$AFRLT <- profiles$NFRLT <- rep(1:2, 2)
+  profiles$AVAL <- c(5, 6, 12, 14)
+
+  it("keeps separate subject lines within shared panels and static exports", {
+    for (groups in list(character(), "TRT01A")) {
+      plots <- pkcg01(profiles, plotgroup_vars = groups, color_var = "TRT01A")
+      expect_length(plots, 1L)
+      lines <- ggplot2::layer_data(attr(plots[[1]], "ggplot"), 1)
+      expect_equal(unname(split(lines$y, lines$group)), list(c(5, 6), c(12, 14)))
+      traces <- plotly::plotly_build(plots[[1]])$x$data
+      paths <- Filter(function(trace) identical(trace$mode, "lines"), traces)
+      y <- unlist(lapply(paths, function(trace) c(NA_real_, trace$y)))
+      expect_equal(unname(split(y[!is.na(y)], cumsum(is.na(y))[!is.na(y)])),
+                   list(c(5, 6), c(12, 14)))
+    }
+  })
+
+  it("keeps the same colored dose profiles in the widget and its static export", {
+    doses <- transform(profiles, USUBJID = "A", ATPTREF = rep(c("Dose 1", "Dose 2"), each = 2))
+    for (render in list(pkcg01, pkcg02)) {
+      graph <- render(doses, color_var = "ATPTREF", plotgroup_vars = character())[[1]]
+      paths <- ggplot2::layer_data(attr(graph, "ggplot"), 1)
+      expected <- list(c(5, 6), c(12, 14))
+      expect_equal(unname(split(paths$y, paths$group)), expected)
+      traces <- plotly::plotly_build(graph)$x$data
+      lines <- Filter(function(trace) grepl("lines", trace$mode), traces)
+      expect_equal(lapply(lines, function(trace) as.numeric(trace$y)), expected)
+    }
+  })
+
+  it("separates each incompatible measurement before computing means", {
+    for (key in c("PARAM", "PARAMCD", "PCSPEC", "CONCU", "RRLTU")) {
+      first <- profiles
+      first$PARAMCD <- "TEST"
+      first$CONCU <- "ng/mL"
+      other <- first
+      other[[key]] <- if (key == "CONCU") "\u00b5g/mL" else "other"
+      other$AVAL <- 100 * first$AVAL
+      for (groups in list(character(), "TRT01A")) {
+        plots <- pkcg03(rbind(first, other), plotgroup_vars = groups,
+                        yvar_unit = "CONCU", plotly = FALSE)
+        expect_length(plots, 2L)
+        expect_equal(plots[[1]]$data$mean, c(8.5, 10))
+        expect_equal(plots[[2]]$data$mean, c(850, 1000))
+      }
+    }
+  })
+
+  it("labels each plot with its own concentration unit", {
+    other <- transform(profiles, PARAM = "B", AVALU = "\u00b5g/mL", AVAL = AVAL * 100)
+    for (render in list(pkcg01, pkcg02, pkcg03)) {
+      plots <- render(rbind(profiles, other), plotgroup_vars = character(), plotly = FALSE)
+      expect_length(plots, 2L)
+      expect_match(plots[[1]]$labels$y, "[ng/mL]", fixed = TRUE)
+      expect_match(plots[[2]]$labels$y, "[\u00b5g/mL]", fixed = TRUE)
+    }
   })
 })

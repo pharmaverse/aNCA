@@ -207,3 +207,27 @@ describe("l_pkpl04_mp", {
     expect_equal(length(result), 2)
   })
 })
+
+describe("Individual listing keys", {
+  two <- pkpl_data[c(1, 3), ]
+  two$AVAL <- c(5, 12)
+
+  it("keeps the subjects when optional row and page keys are cleared", {
+    for (groups in list(character(), "TRT01A", "USUBJID")) {
+      listing <- l_pkpl01(two, grouping_vars = groups, listgroup_vars = character())[[1]]
+      expect_equal(as.character(listing$USUBJID), c("S1", "S2"))
+      expect_equal(as.numeric(listing$Cmax), c(5, 12))
+      expect_true("USUBJID" %in% rlistings::listing_dispcols(listing))
+    }
+    two$USUBJID <- NULL
+    expect_error(l_pkpl01(two, grouping_vars = character()), "USUBJID")
+  })
+
+  it("keeps distinct analytes and rejects ambiguous unit headers", {
+    other <- transform(two, PPCAT = "DrugB", AVAL = c(50, 120))
+    listing <- l_pkpl01(rbind(two, other), listgroup_vars = character())[[1]]
+    expect_equal(as.numeric(listing$Cmax[listing$PPCAT == "DrugB"]), c(50, 120))
+    two$AVALU[2] <- "mg/L"
+    expect_error(l_pkpl01(two), "Incompatible units for Cmax")
+  })
+})

@@ -105,6 +105,9 @@ uses the rendering function default; multi-select choices must not include a bla
   # optional: text shown when the selection is empty (e.g. "All parameters");
   # this is picker display text, not an additional selectable value
   placeholder:
+  # optional: use the function default when this selection is explicitly empty
+  # (only for controls that document this behavior, such as displayed columns)
+  empty_uses_default:
   # whether to allow for multiple values to be selected  
   multiple:
   # default value to be provided in the field;
@@ -166,3 +169,42 @@ Function should be defined within `aNCA` package and meet the following criteria
     - `g_*` for graphs
   - should accept a `data` argument for providing results to be rendered as a given TLG
   - should return a list of entries or a single entry.
+
+
+## Saved TLG settings
+
+Order Details selects outputs. Rendered labels, stratification and other options
+are edited in each TLG sidebar. The sidebar Comment records review metadata and
+is not passed to the rendering function. Older Order Details Footnote and
+Stratification values remain in saved settings as metadata; they do not replace
+rendered labels or grouping selections.
+
+The existing settings YAML envelope carries three maps keyed by stable catalog
+names, such as `t_pkct01`. `tlg_order` stores `Selection` for every catalog entry
+and legacy metadata. `tlg_labels` stores raw text option values, including
+annotation tokens and line breaks. `tlg_options` stores applied select, numeric
+and table option values under their option IDs. Table edits are saved only after
+Confirm. An explicit empty selection or table remains empty; an absent option
+uses the current catalog default. Rendering functions receive explicit empty
+grouping selections. Unset single selectors use the function default.
+
+Clearing a panel split can put several subjects on the same concentration plot.
+Individual plots draw a separate line for each subject and selected color
+level, including in static exports. Concentration plots separate analytes,
+specimens and differing axis units before calculating means. Summary tables
+retain the measurement keys needed to separate analytes, specimens, parameters
+and units within each page and comparison column. Individual concentration
+and parameter listings retain subject IDs. Parameter listings identify varying analytes and
+specimens when pages are combined. Split the listing by the unit column if a
+parameter has more than one unit.
+
+Standalone settings and ZIP settings use the same TLG snapshot. After submission,
+they save the submitted selection and current sidebar options used to generate
+exported outputs. Draft order changes take effect on the next Submit. Restoring
+settings clears the prior submission: submit the restored order to display and
+export its outputs. Repeated uploads replace the previous snapshot, and Reset to
+defaults restores the current catalog values. Values for unavailable ADPP outputs
+remain pending until NCA data is available. Restoring a completed run saved
+on the NCA tab reruns it once the data and settings are ready. Other uploads
+require running NCA to populate PK parameter outputs. The app reports and
+skips removed catalog entries and invalid options. New options use their defaults.
