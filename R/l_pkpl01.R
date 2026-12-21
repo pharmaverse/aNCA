@@ -137,7 +137,7 @@ l_pkpl01 <- function(
       subtitles   = gsub("<br>", "\n",
                          parse_annotation(data = df, text = subtitle)),
       main_footer = .add_sum_excl_footnote(
-        parse_annotation(data = df, text = footnote),
+        .listing_footnote(df, footnote),
         df,
         "PPSUMXF",
         dictionary = sum_dictionary

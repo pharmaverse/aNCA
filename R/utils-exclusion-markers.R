@@ -90,6 +90,13 @@
   )
 }
 
+#' Resolve editable footnotes as plain lines for printed listings and their exports.
+#' @noRd
+.listing_footnote <- function(data, text) {
+  parsed <- parse_annotation(data, text)
+  as.character(unlist(strsplit(parsed, "<br>", fixed = TRUE)))
+}
+
 #' Add reason-specific exclusion footnotes.
 #' @param footnote Existing parsed footnote.
 #' @param data A data frame.

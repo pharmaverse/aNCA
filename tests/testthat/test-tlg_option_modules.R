@@ -89,6 +89,13 @@ describe("tlg_option_numeric_server", {
 # ---------------------------------------------------------------------------
 
 describe("tlg_option_text_ui", {
+  it("preserves line breaks after tokens in restored listing footnotes", {
+    opt_def <- list(label = "Footnote", default = "Study $STUDYID\nReviewed", multiline = TRUE)
+    html <- as.character(tlg_option_text_ui("test-footnote", opt_def, data = NULL))
+    expect_match(html, "<textarea", fixed = TRUE)
+    expect_match(html, "Study $STUDYID\nReviewed", fixed = TRUE)
+  })
+
   it("returns a textInput tag with the given default value", {
     opt_def <- list(label = "My Text", default = "hello")
     ui   <- tlg_option_text_ui("test-text", opt_def, data = NULL)

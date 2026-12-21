@@ -262,7 +262,7 @@ l_pkcl01 <- function(
     title <- parse_annotation(data = list_data, text = title)
     list_titles <- gsub("<br>", "\n", parse_annotation(data = list_data,
                                                        text = subtitle))
-    footnote <- parse_annotation(data = list_data, text = footnote)
+    footnote <- .listing_footnote(list_data, footnote)
     if (length(value_vars) > 0) {
       footnote <- .add_sum_excl_footnote(
         footnote,

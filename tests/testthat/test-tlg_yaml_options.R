@@ -225,7 +225,10 @@ describe("tlg.yaml label options", {
   it("leaves listing footnotes blank for the data-dependent marker explanations", {
     listings <- Filter(function(e) identical(e$type, "Listing"), resolved)
     expect_gt(length(listings), 0)
-    for (entry in listings) expect_identical(lab_default(entry, "footnote"), "")
+    for (entry in listings) {
+      expect_identical(lab_default(entry, "footnote"), "")
+      expect_true(entry$options$footnote$multiline)
+    }
   })
 
   it("every entry pre-fills a footnote", {

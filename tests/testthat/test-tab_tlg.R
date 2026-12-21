@@ -577,12 +577,17 @@ describe("tab_tlg_server: sidebar label settings", {
       expect_equal(as.vector(items[[2]]$AVAL), "2")
       expect_length(attr(items[[2]], "main_footer"), 0)
 
-      restored(list(tlg_labels = list(l_pkcl01 = list(footnote = "Study note"))))
+      raw_note <- "Study $STUDYID\nReviewed"
+      restored(list(tlg_labels = list(l_pkcl01 = list(footnote = raw_note))))
       session$flushReact()
       session$elapse(1000)
       items <- .collect_tlg_outputs()$l_pkcl01$items
-      expect_equal(attr(items[[1]], "main_footer")[1], "Study note")
-      expect_equal(as.character(attr(items[[2]], "main_footer")), "Study note")
+      expect_identical(session$userData$tlg_labels()$l_pkcl01$footnote, raw_note)
+      expect_equal(formatters::main_footer(items[[1]]), c(
+        "Study S1", "Reviewed",
+        '* Record excluded from summary tables and plots (PKSUMXF = "Y", PKSUM1RS = "Late").'
+      ))
+      expect_equal(formatters::main_footer(items[[2]]), c("Study S1", "Reviewed"))
     })
   })
 

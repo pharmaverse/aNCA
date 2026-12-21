@@ -19,7 +19,7 @@
 #' @param auto_replay_ready ReactiveVal that signals when auto-replay
 #'   data processing is complete and NCA can be auto-triggered.
 #'
-#' @returns List with `res_nca` and `processed_pknca_data` reactives.
+#' @returns List with `res_nca`, `processed_pknca_data` and exported `cdisc` reactives.
 tab_nca_ui <- function(id) {
   ns <- NS(id)
 
@@ -214,9 +214,7 @@ tab_nca_server <- function(id, pknca_data, extra_group_vars, settings_override,
 
     observeEvent(auto_replay_ready(), {
       req(auto_replay_ready())
-      target <- session$userData$auto_replay_target_tab %||% ""
-      nca_ran <- isTRUE(session$userData$auto_replay_nca_ran)
-      if (target == "nca" && nca_ran) {
+      if (isTRUE(session$userData$auto_replay_run_nca)) {
         auto_nca_pending(TRUE)
         # Safety: if NCA auto-run doesn't trigger within 10s, dismiss popup
         shinyjs::delay(10000, {

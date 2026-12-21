@@ -34,6 +34,7 @@
 .prepare_export_frame <- function(df) {
   if (inherits(df, "listing_df") && requireNamespace("rlistings", quietly = TRUE)) {
     labels <- list(
+      tlg_key_count = length(rlistings::get_keycols(df)),
       tlg_title = formatters::main_title(df),
       tlg_subtitle = formatters::subtitles(df),
       tlg_footnote = formatters::main_footer(df)
@@ -540,13 +541,16 @@ write_tlg_exports <- function(entries,
       # parse_annotation() uses <br> for display; formatters expects separate text lines.
       subtitle <- .tlg_pdf_lines(c(captions[i], attr(frames[[i]], "tlg_subtitle")))
       formatters::subtitles(mpf) <- unique(subtitle)
-      formatters::main_footer(mpf) <- .tlg_pdf_lines(attr(frames[[i]], "tlg_footnote"))
-      mpf
+      .tlg_pdf_sections(mpf, frames[[i]])
     })
+    mpfs <- do.call(c, mpfs)
     # Landscape: TLG summary tables are wide, and a portrait page splits them over roughly
     # a third more columns' worth of pages for no benefit.
+    # Reserve one line on landscape Letter listings. At the default 43 lines,
+    # a repeated footer can extend beyond the printable area on a full page.
+    lpp <- if (identical(entry$type, "listing")) 42L else NULL
     res  <- formatters::export_as_pdf(
-      mpfs, file = file.path(target_dir, rel), landscape = TRUE
+      mpfs, file = file.path(target_dir, rel), landscape = TRUE, lpp = lpp
     )
     note <- paste(res$npages, if (res$npages == 1) "page" else "pages")
     # export_as_pdf() shrinks nothing -- it reports overflow and carries on -- so say so
@@ -560,6 +564,38 @@ write_tlg_exports <- function(entries,
     note   <<- conditionMessage(e)
   })
   .tlg_manifest_row(g_id, entry, rel, status, note)
+}
+
+#' Keep listing keys on horizontal continuations and paginate very long legends.
+#' @noRd
+.tlg_pdf_sections <- function(mpf, frame) {
+  footer <- .tlg_pdf_lines(attr(frame, "tlg_footnote"))
+  keys <- attr(frame, "tlg_key_count", exact = TRUE)
+  if (!is.null(keys)) {
+    if (keys < ncol(frame)) {
+      # On landscape Letter, the keys and at least one value must fit together
+      # within 133 characters, including three spaces between columns.
+      widths <- formatters::propose_column_widths(mpf)
+      fixed <- seq_len(keys)
+      widest <- max(widths[seq_along(widths) > keys])
+      if (sum(widths[fixed]) + widest + 3L * keys > 130L) {
+        mpf$col_widths <- pmin(widths, max(1L, 130L %/% (keys + 1L) - 3L))
+      }
+      formatters::num_rep_cols(mpf) <- keys
+    }
+    # A repeated footer cannot itself paginate. If it would use over half
+    # the page, put it in a separate section immediately after this split.
+    lines <- formatters::wrap_txt(footer, width = 120L)
+    if (length(lines) > 21L) {
+      formatters::main_footer(mpf) <- "See listing footnotes on the following pages."
+      notes <- formatters::basic_matrix_form(data.frame(Footnote = lines), ignore_rownames = TRUE)
+      formatters::main_title(notes) <- formatters::main_title(mpf)
+      formatters::subtitles(notes) <- formatters::subtitles(mpf)
+      return(list(mpf, notes))
+    }
+  }
+  formatters::main_footer(mpf) <- footer
+  list(mpf)
 }
 
 # Keep notes separate so CSV data files contain only the displayed rows.

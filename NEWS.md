@@ -2,7 +2,7 @@
 
 ## Tables, listings & graphs
 
-* Listings retain excluded and missing values, show mapped and manual exclusions before NCA, and explain markers in the app and CSV, XLSX and PDF exports, including after settings restoration (#1533).
+* Listings retain excluded and missing values, show mapped and manual exclusions before NCA, and explain markers in the app and CSV, XLSX and PDF exports. Restoring a TLG session preserves multiline footnotes and reruns NCA if it ran previously (#1533).
 
 # aNCA 0.2.0
 

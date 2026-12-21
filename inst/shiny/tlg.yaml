@@ -588,6 +588,7 @@ l_pkcl01:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
       default: ""
     .group_label_2: "Grouping"
@@ -671,6 +672,7 @@ l_pkcl01_tad:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
       default: ""
     .group_label_2: "Grouping"
@@ -749,6 +751,7 @@ l_pkcl02_uri:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
       default: ""
     .help_specimen: "This listing includes only urine records (PCSPEC = URINE, ignoring case). Specimen information is required."
@@ -824,6 +827,7 @@ l_pkpl01:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
       default: ""
     .group_label_2: "Grouping"
@@ -883,6 +887,7 @@ l_pkpl01_mp:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
       default: ""
     .group_label_2: "Grouping"
@@ -943,6 +948,7 @@ l_pkpl04_mp:
       label: Subtitle
     footnote:
       type: text
+      multiline: true
       label: Footnote
       default: ""
     .group_label_2: "Grouping"

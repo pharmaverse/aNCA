@@ -540,8 +540,13 @@ the processed concentration data. The app ignores NCA exclusion columns you
 did not select.
 After NCA, listings automatically use the exported ADNCA and ADPP datasets.
 You do not need to submit the order again.
-Restoring older settings replaces the previous automatic listing
-footnote with explanations for the displayed markers. Custom footnotes are retained.
+
+When you restore a session saved on the TLG tab after running NCA, the app applies
+the saved filters and reruns NCA. Sessions saved before NCA still open with
+concentration listings available. Restoring older settings replaces the previous
+automatic listing footnote with explanations for the displayed markers.
+Custom footnotes retain their line breaks.
+
 Listings retain records excluded from summaries (`PKSUMXF` in ADNCA and `PPSUMXF` in ADPP).
 Summary reasons use `*`, `**`, and so on. NCA reasons use `#`, `##`, and so on.
 The reason order is shared across a dataset, including urine and metabolite subsets.
@@ -551,7 +556,9 @@ A bare marker is reserved for exclusions without a reason when present.
 Missing values retain their markers. Footnotes identify the reason, its source
 column and the applicable summary flag.
 
-PDF listings include these footnotes below the data. CSV exports include a companion
+PDF listings repeat the grouping columns when the values span several pages.
+Footnotes appear below the data or on separate pages after the group if the
+notes would take up more than half a page. CSV exports include a companion
 `footnotes.csv` mapping notes to output files, and XLSX workbooks include a `Footnotes` sheet.
 A numeric suffix is added if that file or sheet name is already used by a listing group.
 The exported data rows retain the displayed values and complete grouping keys.
