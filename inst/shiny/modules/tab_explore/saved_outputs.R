@@ -210,6 +210,7 @@ saved_outputs_server <- function(id, saved_plots_metadata, get_plot_obj,
                 "text-decoration: none;"
               ),
               title = "Remove from exports",
+              `aria-label` = "Remove from exports",
               icon("times")
             )
           ),
